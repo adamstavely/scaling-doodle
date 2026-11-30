@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bring a Trench Coat release into vendor/, so installs and builds never need GitHub Packages.
-#   npm run tc:vendor -- 0.17.8
+#   npm run tc:vendor -- 0.37.1
 # Fetching it is the one step that needs a token with read:packages (gh auth token works); commit the result.
 set -euo pipefail
 version="${1:?usage: npm run tc:vendor -- <version>}"
