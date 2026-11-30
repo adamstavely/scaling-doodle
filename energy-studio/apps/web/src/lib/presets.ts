@@ -58,6 +58,24 @@ export const BUILT_IN_LOOKS: Look[] = [
     effect: { mode: 'flare', area: 'right', axis: 0.4, flare: 0.8, tintAmount: 0.5, tintStart: '#ffd54a', tintEnd: '#ff6a00', glow: 0.6 },
     motion: { type: 'pulse', amount: 0.4 },
   },
+  {
+    id: 'afterglow',
+    name: 'Afterglow',
+    effect: { mode: 'straight', area: 'full', axis: 0.5, blend: 'screen', opacity: 0.85, softness: 0.5, glow: 0.35, fade: 0.3 },
+    motion: { type: 'flow', amount: 0.35 },
+  },
+  {
+    id: 'signal-glitch',
+    name: 'Signal glitch',
+    effect: { mode: 'straight', area: 'right', axis: 0.6, rgbSplit: 0.7, grain: 0.35, length: 0.85, blending: 0.02 },
+    motion: { type: 'sweep', amount: 0.2 },
+  },
+  {
+    id: 'bend',
+    name: 'Bend',
+    effect: { mode: 'straight', area: 'left', axis: 0.45, curve: 0.55, curveAt: 0.5, blending: 0.1, softness: 0.2 },
+    motion: { type: 'sweep', amount: 0.2 },
+  },
 ];
 
 const STORAGE_KEY = 'energy-studio:looks';
@@ -126,6 +144,13 @@ export function surpriseLook(current: EffectParams): Look {
       tintEnd: randomHex(),
       glow: between(0, 0.6),
       extraAxes: [],
+      blend: Math.random() < 0.35 ? pick(['screen', 'add', 'soft-light', 'overlay'] as const) : 'normal',
+      opacity: Math.random() < 0.7 ? 1 : between(0.6, 0.95),
+      grain: Math.random() < 0.25 ? between(0.1, 0.5) : 0,
+      softness: Math.random() < 0.35 ? between(0.1, 0.6) : 0,
+      rgbSplit: Math.random() < 0.25 ? between(0.2, 0.7) : 0,
+      curve: mode !== 'burst' && Math.random() < 0.3 ? between(-0.6, 0.6) : 0,
+      curveAt: between(0.3, 0.7),
     }),
     motion: { ...DEFAULT_MOTION, type: pick(['sweep', 'flow', 'pulse'] as const), amount: between(0.2, 0.6) },
   };

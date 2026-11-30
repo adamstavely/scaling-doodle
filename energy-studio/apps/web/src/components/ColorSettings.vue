@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import type { BlendMode } from '@energy-studio/core';
+import { computed, ref } from 'vue';
 import { state } from '@/lib/state';
 import SettingSlider from './SettingSlider.vue';
 
@@ -12,6 +13,17 @@ const editing = ref<End>('tintStart');
 
 // The picker's swatches: colors that read well as light trails.
 const swatches = ['#5b8cff', '#2ee6ff', '#7cff6b', '#ffd54a', '#ff6a00', '#ff3b2f', '#ff3fd2', '#a35bff', '#ffffff'];
+
+const blends: { value: BlendMode; label: string; hint: string }[] = [
+  { value: 'normal', label: 'Normal', hint: 'The streaks cover the photo.' },
+  { value: 'screen', label: 'Screen', hint: 'Only lightens, so the streaks glow over the photo.' },
+  { value: 'add', label: 'Add', hint: 'Adds the streaks’ light to the photo: brighter than Screen.' },
+  { value: 'lighten', label: 'Lighten', hint: 'Keeps whichever is lighter, the photo or the streak.' },
+  { value: 'overlay', label: 'Overlay', hint: 'Boosts contrast, keeping the photo’s light and shade.' },
+  { value: 'soft-light', label: 'Soft light', hint: 'A gentler Overlay.' },
+  { value: 'multiply', label: 'Multiply', hint: 'Only darkens, like a colored shadow.' },
+];
+const blendHint = computed(() => blends.find((b) => b.value === state.effect.blend)?.hint);
 
 function pick(e: CustomEvent<{ value: string }>) {
   // The picker may hand back #rrggbbaa; the effect takes #rrggbb.
@@ -59,6 +71,35 @@ function pick(e: CustomEvent<{ value: string }>) {
         :value="state.effect[editing]"
         :swatches="swatches"
         @tc-value-change="pick"
+      />
+    </section>
+
+    <section class="group">
+      <h3 class="es-heading">Blend</h3>
+      <tc-select
+        label="Blend mode"
+        :options="blends"
+        :value="state.effect.blend"
+        @tc-value-change="(e: CustomEvent<{ value: BlendMode }>) => (state.effect.blend = e.detail.value)"
+      />
+      <p class="es-note">{{ blendHint }} The streaks-only export ignores the blend mode.</p>
+      <SettingSlider v-model="state.effect.opacity" label="Opacity (%)" :scale="100" />
+    </section>
+
+    <section class="group">
+      <h3 class="es-heading">Texture</h3>
+      <SettingSlider v-model="state.effect.grain" label="Grain (%)" :scale="100" description="Film grain over the streaks." />
+      <SettingSlider
+        v-model="state.effect.softness"
+        label="Softness (%)"
+        :scale="100"
+        description="Blurs the streaks into smooth trails."
+      />
+      <SettingSlider
+        v-model="state.effect.rgbSplit"
+        label="Color split (%)"
+        :scale="100"
+        description="Pulls the red and blue apart across the streaks, for colored fringes."
       />
     </section>
   </div>

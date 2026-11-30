@@ -1,4 +1,4 @@
-import { resolveAspectRatio, type AspectPreset, type AspectSetting } from '@energy-studio/core';
+import { canvasSize, paddingFor, resolveAspectRatio, type AspectPreset, type AspectSetting } from '@energy-studio/core';
 import { zipSync } from 'fflate';
 import { toRaw } from 'vue';
 import { renderAnimation, renderImage } from './api';
@@ -57,7 +57,15 @@ export async function exportStill(format: 'png' | 'jpeg' | 'webp' | 'layer') {
 
 /** Every social size in one zip, each crop centred on the protected subject (or the current focus). */
 export async function exportPack(format: 'png' | 'jpeg' | 'webp' | 'layer') {
-  const centre = subjectCentre();
+  // The subject's centre is measured on the photo; crops focus on fractions of the extended canvas.
+  const subject = subjectCentre();
+  const src = source.value!;
+  const pad = paddingFor(state.aspect, src);
+  const canvas = canvasSize(state.aspect, src);
+  const centre = subject && {
+    x: (pad.left + subject.x * src.width) / canvas.width,
+    y: (pad.top + subject.y * src.height) / canvas.height,
+  };
   const files: Record<string, Uint8Array> = {};
   for (const [i, size] of PACK_SIZES.entries()) {
     state.busy = `Rendering ${size.name} (${i + 1} of ${PACK_SIZES.length})`;
@@ -116,7 +124,14 @@ export async function exportAnimation(format: 'gif' | 'webp-animated', fps: numb
   downloadBlob(blob, `energy-studio-${stamp()}.${extension(format)}`);
 }
 
-let recording: AbortController | null = null;
+let running: AbortController | null = null;
+
+/** Marks the export as one cancelExport() can stop, and returns its signal. */
+export function cancellable(): AbortSignal {
+  running = new AbortController();
+  state.cancellable = true;
+  return running.signal;
+}
 
 /** Records the motion as a video in the browser. Can be cancelled with cancelExport(). */
 export async function exportVideo() {
@@ -124,8 +139,7 @@ export async function exportVideo() {
   state.playing = false; // free the CPU for the recorder
   state.busy = 'Recording 0%';
   state.progress = 0;
-  recording = new AbortController();
-  state.cancellable = true;
+  const signal = cancellable();
   try {
     const { effect, motion } = look();
     const { blob, ext } = await recordVideo({
@@ -136,7 +150,7 @@ export async function exportVideo() {
       mask: mask.value,
       seconds: state.motion.duration * state.videoCycles,
       longEdge: state.videoLongEdge,
-      signal: recording.signal,
+      signal,
       onProgress: (f) => {
         state.busy = `Recording ${Math.round(f * 100)}%`;
         state.progress = f;
@@ -144,25 +158,28 @@ export async function exportVideo() {
     });
     downloadBlob(blob, `energy-studio-${stamp()}.${ext}`);
   } finally {
-    recording = null;
-    state.cancellable = false;
     state.playing = wasPlaying;
   }
 }
 
 export function cancelExport() {
-  recording?.abort();
+  running?.abort();
 }
 
-/** Runs an export with the shared busy state and error reporting. Cancelling is not an error. */
-export async function runExport(job: () => Promise<void>) {
-  if (!source.value || state.busy) return;
+/**
+ * Runs an export with the shared busy state and error reporting. Cancelling is not an error. Most exports need an
+ * image loaded; a batch brings its own.
+ */
+export async function runExport(job: () => Promise<void>, needsSource = true) {
+  if ((needsSource && !source.value) || state.busy) return;
   state.error = null;
   try {
     await job();
   } catch (e) {
     if (!(e instanceof DOMException && e.name === 'AbortError')) state.error = e instanceof Error ? e.message : String(e);
   } finally {
+    running = null;
+    state.cancellable = false;
     state.busy = null;
     state.progress = null;
   }

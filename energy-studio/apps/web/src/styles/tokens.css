@@ -32,12 +32,14 @@
   --es-size-backdrop-bleed: 40px; /* How far the blurred backdrop reaches past the viewport, so its edges don't show */
   --es-size-swatch: 20px;
   --es-size-ramp: 8px; /* The tint gradient strip */
-  --es-size-keyframe-label: 64px;
   --es-size-zoom-label: 44px;
   --es-size-centre-marker: 18px; /* Burst centre on the preview */
   --es-size-handle-line: var(--tc-focus-ring-width); /* Lines drawn over the image: compare divider, brush, burst centre */
   --es-size-url-field: 360px;
   --es-size-visually-hidden: 1px; /* Size of text kept for screen readers only */
+  --es-size-timeline: 32px; /* Height of the keyframe timeline */
+  --es-size-timeline-marker: 24px; /* A keyframe's hit area on the timeline */
+  --es-size-batch-list: 160px; /* Most height the batch file list takes before it scrolls */
   --es-space-page: var(--tc-space-10);
   --es-space-page-narrow: var(--tc-space-3);
   --es-space-card: var(--tc-space-6);

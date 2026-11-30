@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { cropFor, paramsAtTime } from '@energy-studio/core';
+import { cropFor, paddingFor, paramsAtTime } from '@energy-studio/core';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue';
 import { Columns2, ImagePlus, ImageUp, Link, Scan, Sparkles, TriangleAlert, X, ZoomIn, ZoomOut } from 'lucide-vue-next';
 import { cancelExport } from '@/lib/export';
@@ -136,7 +136,7 @@ function startLoop() {
   playRaf = requestAnimationFrame(tick);
 }
 
-watch([source, () => ({ ...state.aspect })], () => {
+watch([source, () => JSON.stringify(state.aspect)], () => {
   rebuild();
   draw();
 });
@@ -198,10 +198,13 @@ function paint(f: { x: number; y: number }) {
   const src = source.value;
   const canvas = ensureMask();
   if (!src || !canvas) return;
-  const crop = cropFor(toRaw(state.aspect), src);
+  const aspect = toRaw(state.aspect);
+  const crop = cropFor(aspect, src);
+  const pad = paddingFor(aspect, src);
   const kx = canvas.width / src.width;
   const ky = canvas.height / src.height;
-  const p = { x: (crop.sx + f.x * crop.sw) * kx, y: (crop.sy + f.y * crop.sh) * ky };
+  // The crop is in the extended canvas; the mask covers only the photo, which starts after the margin.
+  const p = { x: (crop.sx - pad.left + f.x * crop.sw) * kx, y: (crop.sy - pad.top + f.y * crop.sh) * ky };
   const mctx = canvas.getContext('2d', { willReadFrequently: true })!;
   mctx.strokeStyle = mctx.fillStyle = state.maskTool === 'paint' ? '#fff' : '#000';
   mctx.lineCap = mctx.lineJoin = 'round';

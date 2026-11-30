@@ -1,4 +1,4 @@
-import { AnimatableField, EffectParams, MotionParams } from './types';
+import { AnimatableField, EffectParams, KeyframeEase, KeyframeStop, MotionParams } from './types';
 
 export const DEFAULT_MOTION: MotionParams = {
   type: 'flow',
@@ -35,7 +35,41 @@ export const ANIMATABLE_FIELDS: AnimatableField[] = [
   'tintAmount',
   'glow',
   'sampleOffset',
+  'opacity',
+  'grain',
+  'softness',
+  'rgbSplit',
+  'curve',
+  'curveAt',
 ];
+
+/** Most keyframes on the timeline. */
+export const MAX_KEYFRAMES = 8;
+
+const EASES: Record<KeyframeEase, (t: number) => number> = {
+  linear: (t) => t,
+  'ease-in': (t) => t * t,
+  'ease-out': (t) => 1 - (1 - t) * (1 - t),
+  'ease-in-out': (t) => t * t * (3 - 2 * t),
+};
+
+/**
+ * The keyframes as timeline stops sorted by position. The older `from` / `to` form becomes stops at 0 and 1.
+ */
+export function keyframeStops(motion: MotionParams): KeyframeStop[] {
+  const k = motion.keyframes;
+  if (!k) return [];
+  if (k.stops?.length) {
+    return k.stops
+      .slice(0, MAX_KEYFRAMES)
+      .map((s) => ({ ...s, at: clamp(s.at, 0, 1) }))
+      .sort((a, b) => a.at - b.at);
+  }
+  const stops: KeyframeStop[] = [];
+  if (k.from) stops.push({ at: 0, values: k.from });
+  if (k.to) stops.push({ at: 1, values: k.to });
+  return stops;
+}
 
 /** The animatable part of a look, for storing as a keyframe. */
 export function keyframeOf(effect: EffectParams) {
@@ -71,14 +105,20 @@ export function paramsAtTime(base: EffectParams, motion: MotionParams, timeSecon
         glow: clamp((base.glow ?? 0) + u * amount * 0.5, 0, 1),
       };
     case 'keyframes': {
-      // Every animatable setting set at either end moves from the start value to the end value.
-      const from = motion.keyframes?.from ?? {};
-      const to = motion.keyframes?.to ?? {};
+      // Every animatable setting moves through the stops, easing into each one as it says.
+      const stops = keyframeStops(motion);
+      if (!stops.length) return base;
+      let i = stops.findIndex((s) => s.at >= u);
+      if (i < 0) i = stops.length - 1;
+      const b = stops[i];
+      const a = i > 0 && b.at > u ? stops[i - 1] : b;
+      const span = b.at - a.at;
+      const f = span > 0 ? EASES[b.ease ?? 'linear'](clamp((u - a.at) / span, 0, 1)) : 1;
       const next: EffectParams = { ...base };
-      for (const f of ANIMATABLE_FIELDS) {
-        const a = from[f] ?? base[f];
-        const b = to[f] ?? base[f];
-        if (typeof a === 'number' && typeof b === 'number') next[f] = a + (b - a) * u;
+      for (const field of ANIMATABLE_FIELDS) {
+        const from = a.values[field] ?? base[field];
+        const to = b.values[field] ?? base[field];
+        if (typeof from === 'number' && typeof to === 'number') next[field] = from + (to - from) * f;
       }
       return next;
     }

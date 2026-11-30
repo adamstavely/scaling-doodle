@@ -14,7 +14,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import type { AffectedArea, AspectPreset, EffectMode, MotionLoop, MotionType } from '@energy-studio/core';
+import type { AffectedArea, AspectPreset, BlendMode, EffectMode, KeyframeEase, MotionLoop, MotionType } from '@energy-studio/core';
 
 const AREAS = ['top', 'left', 'bottom', 'right', 'full'];
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -85,6 +85,41 @@ export class EffectDto {
 
   @IsOptional() @ArrayMaxSize(3) @ValidateNested({ each: true }) @Type(() => AxisLayerDto)
   extraAxes?: AxisLayerDto[];
+
+  @IsOptional() @IsIn(['normal', 'screen', 'add', 'lighten', 'overlay', 'soft-light', 'multiply'])
+  blend?: BlendMode;
+
+  @IsOptional() @IsNumber() @Min(0) @Max(1)
+  opacity?: number;
+
+  @IsOptional() @IsNumber() @Min(0) @Max(1)
+  grain?: number;
+
+  @IsOptional() @IsNumber() @Min(0) @Max(1)
+  softness?: number;
+
+  @IsOptional() @IsNumber() @Min(0) @Max(1)
+  rgbSplit?: number;
+
+  @IsOptional() @IsNumber() @Min(-1) @Max(1)
+  curve?: number;
+
+  @IsOptional() @IsNumber() @Min(0) @Max(1)
+  curveAt?: number;
+}
+
+/** Margin around the photo, as fractions of its width (left, right) and height (top, bottom). */
+export class CanvasExtendDto {
+  @IsNumber() @Min(0) @Max(1) top: number;
+  @IsNumber() @Min(0) @Max(1) right: number;
+  @IsNumber() @Min(0) @Max(1) bottom: number;
+  @IsNumber() @Min(0) @Max(1) left: number;
+
+  @IsIn(['edge', 'mirror', 'color'])
+  fill: 'edge' | 'mirror' | 'color';
+
+  @IsString() @Matches(HEX)
+  color: string;
 }
 
 export class AspectDto {
@@ -102,6 +137,9 @@ export class AspectDto {
 
   @IsOptional() @IsNumber() @Min(0) @Max(1)
   focusY?: number;
+
+  @IsOptional() @ValidateNested() @Type(() => CanvasExtendDto)
+  extend?: CanvasExtendDto;
 }
 
 /** One end of keyframed motion: any of the animatable settings. */
@@ -120,14 +158,36 @@ export class KeyframeDto {
   @IsOptional() @IsNumber() @Min(0) @Max(1) tintAmount?: number;
   @IsOptional() @IsNumber() @Min(0) @Max(1) glow?: number;
   @IsOptional() @IsNumber() @Min(-0.5) @Max(0.5) sampleOffset?: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(1) opacity?: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(1) grain?: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(1) softness?: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(1) rgbSplit?: number;
+  @IsOptional() @IsNumber() @Min(-1) @Max(1) curve?: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(1) curveAt?: number;
 }
 
-export class KeyframesDto {
-  @ValidateNested() @Type(() => KeyframeDto)
-  from: KeyframeDto;
+/** One point on the keyframe timeline. */
+export class KeyframeStopDto {
+  @IsNumber() @Min(0) @Max(1)
+  at: number;
 
   @ValidateNested() @Type(() => KeyframeDto)
-  to: KeyframeDto;
+  values: KeyframeDto;
+
+  @IsOptional() @IsIn(['linear', 'ease-in', 'ease-out', 'ease-in-out'])
+  ease?: KeyframeEase;
+}
+
+/** Timeline `stops`, or the older start (`from`) and end (`to`). */
+export class KeyframesDto {
+  @IsOptional() @ArrayMaxSize(8) @ValidateNested({ each: true }) @Type(() => KeyframeStopDto)
+  stops?: KeyframeStopDto[];
+
+  @IsOptional() @ValidateNested() @Type(() => KeyframeDto)
+  from?: KeyframeDto;
+
+  @IsOptional() @ValidateNested() @Type(() => KeyframeDto)
+  to?: KeyframeDto;
 }
 
 export class MotionDto {
