@@ -143,7 +143,7 @@ test('burst leaves the inside of the ring alone and streaks outside it', () => {
   assert.deepEqual(at(out, w, 20, 20), [20, 20, 0, 255]);
   // Straight right of the centre, far out: sampled from the ring at radius ≈ 0.2 × half diagonal ≈ 5.8 px.
   const r = at(out, w, 40, 20)[0];
-  assert.ok(r >= 25 && r <= 27, `expected the ring colour, got ${r}`);
+  assert.ok(r >= 25 && r <= 27, `expected the ring color, got ${r}`);
 });
 
 test('mirror reflects the other side of the axis', () => {
@@ -152,7 +152,7 @@ test('mirror reflects the other side of the axis', () => {
   assert.ok(at(out, w, 9, 0)[0] >= 10, 'just left of the axis shows what is just right of it');
 });
 
-test('wave and colour settings change the streaks', () => {
+test('wave and color settings change the streaks', () => {
   const w = 31, h = 31;
   const src = gradient(w, h);
   const plain = applyEnergy(src, w, h, { ...DEFAULT_EFFECT, area: 'left', axis: 0.9, blending: 0 });

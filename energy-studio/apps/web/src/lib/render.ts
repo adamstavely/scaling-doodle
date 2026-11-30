@@ -188,7 +188,7 @@ export async function makeSampleImage(): Promise<Blob> {
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
 
-  // Horizon of coloured bands to give the streaks varied colour.
+  // Horizon of colored bands to give the streaks varied color.
   const bands = ['#0d0838', '#f4f1ff', '#3d2cff', '#120a4a', '#c24dff', '#6b5cff', '#05031c', '#9ad0ff', '#1f15b8'];
   let y = h * 0.42;
   bands.forEach((color, i) => {

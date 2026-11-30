@@ -6,7 +6,7 @@ import { state } from '@/lib/state';
 const content = html`<ol class="es-guidance">
   <li>
     <strong>Pick a strong axis line.</strong> Every streak is a single row or column of the photo pulled across the
-    frame, so place the axis where colour changes a lot: horizons, edges of a subject, light sources. Drag on the image
+    frame, so place the axis where color changes a lot: horizons, edges of a subject, light sources. Drag on the image
     or use the Axis position slider.
   </li>
   <li>
@@ -23,10 +23,10 @@ const content = html`<ol class="es-guidance">
   </li>
   <li>
     <strong>Protect the subject.</strong> Find subject (or paint a mask) keeps a person or product in front of the
-    streaks. The Colour tab tints and lights the streaks; the Presets tab has ready-made looks and Surprise me.
+    streaks. The Color tab tints and lights the streaks; the Presets tab has ready-made looks and Surprise me.
   </li>
   <li>
-    <strong>Motion settings</strong> animate the effect: Sweep moves the edge, Flow streams the colours while the edge
+    <strong>Motion settings</strong> animate the effect: Sweep moves the edge, Flow streams the colors while the edge
     holds, Pulse breathes the streaks. Download a looping video when you're happy.
   </li>
   <li>

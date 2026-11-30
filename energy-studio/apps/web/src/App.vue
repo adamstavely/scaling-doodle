@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { CircleCheck, CircleHelp, Download, FileDown, ImageUp, LoaderCircle, Redo2, RotateCcw, TriangleAlert, Undo2 } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import ColourSettings from './components/ColourSettings.vue';
+import ColorSettings from './components/ColorSettings.vue';
 import ExportDialog from './components/ExportDialog.vue';
 import GuidanceDialog from './components/GuidanceDialog.vue';
 import ImageSettings from './components/ImageSettings.vue';
@@ -17,7 +17,7 @@ const stage = ref<InstanceType<typeof PreviewStage>>();
 
 const tabs: { value: Tab; label: string }[] = [
   { value: 'image', label: 'Image' },
-  { value: 'colour', label: 'Colour' },
+  { value: 'color', label: 'Color' },
   { value: 'motion', label: 'Motion' },
   { value: 'presets', label: 'Presets' },
 ];
@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
             />
             <div class="panel-body" role="tabpanel" :aria-label="tabs.find((t) => t.value === state.tab)?.label">
               <ImageSettings v-if="state.tab === 'image'" />
-              <ColourSettings v-else-if="state.tab === 'colour'" />
+              <ColorSettings v-else-if="state.tab === 'color'" />
               <MotionSettings v-else-if="state.tab === 'motion'" />
               <PresetsPanel v-else />
             </div>

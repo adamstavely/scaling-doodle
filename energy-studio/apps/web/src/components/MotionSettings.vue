@@ -9,7 +9,7 @@ import SettingSlider from './SettingSlider.vue';
 
 const types: { value: MotionType; label: string; hint: string; icon: Component }[] = [
   { value: 'sweep', label: 'Sweep', hint: 'The axis travels across the frame', icon: MoveHorizontal },
-  { value: 'flow', label: 'Flow', hint: 'Streak colours stream while the edge holds still', icon: Waves },
+  { value: 'flow', label: 'Flow', hint: 'Streak colors stream while the edge holds still', icon: Waves },
   { value: 'pulse', label: 'Pulse', hint: 'The streaks breathe in and out', icon: Activity },
   { value: 'keyframes', label: 'Keyframes', hint: 'Moves from a start look to an end look that you set', icon: Diamond },
 ];
@@ -78,7 +78,7 @@ function goTo(end: End) {
 
     <section v-if="state.motion.type === 'keyframes'" class="group keyframes">
       <p class="es-note">
-        Set the start look, change any settings (axis, length, colour…), then set the end look. The preview plays between
+        Set the start look, change any settings (axis, length, color…), then set the end look. The preview plays between
         them.
       </p>
       <div v-for="end in (['from', 'to'] as const)" :key="end" class="keyframe">

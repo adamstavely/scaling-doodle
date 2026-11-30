@@ -76,7 +76,7 @@ function rebuildMask() {
   requestDraw(true);
 }
 
-/** Tints protected pixels with the mask colour token (read from a hidden swatch, so it follows the theme). */
+/** Tints protected pixels with the mask color token (read from a hidden swatch, so it follows the theme). */
 function paintOverlay() {
   const canvas = overlayEl.value;
   if (!canvas || !base) return;

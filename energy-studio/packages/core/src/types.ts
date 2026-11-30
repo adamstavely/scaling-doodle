@@ -38,7 +38,7 @@ export interface EffectParams {
   flare: number;
   /**
    * Offset of the sampled line from the axis, as a fraction of the frame (-0.5..0.5).
-   * Lets the streak colours change without moving the hard edge. Driven by motion.
+   * Lets the streak colors change without moving the hard edge. Driven by motion.
    */
   sampleOffset: number;
   /** Ripple strength, used by `wave` mode (0..1). */

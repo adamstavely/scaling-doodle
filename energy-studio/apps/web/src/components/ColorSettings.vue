@@ -10,7 +10,7 @@ const ends: { value: End; label: string }[] = [
 ];
 const editing = ref<End>('tintStart');
 
-// The picker's swatches: colours that read well as light trails.
+// The picker's swatches: colors that read well as light trails.
 const swatches = ['#5b8cff', '#2ee6ff', '#7cff6b', '#ffd54a', '#ff6a00', '#ff3b2f', '#ff3fd2', '#a35bff', '#ffffff'];
 
 function pick(e: CustomEvent<{ value: string }>) {
@@ -22,7 +22,7 @@ function pick(e: CustomEvent<{ value: string }>) {
 <template>
   <div class="settings">
     <section class="group">
-      <h3 class="es-heading">Streak colour</h3>
+      <h3 class="es-heading">Streak color</h3>
       <SettingSlider v-model="state.effect.hue" label="Hue shift (°)" :min="-180" :max="180" />
       <SettingSlider v-model="state.effect.saturation" label="Saturation (%)" :max="200" :scale="100" />
       <SettingSlider
@@ -39,7 +39,7 @@ function pick(e: CustomEvent<{ value: string }>) {
         v-model="state.effect.tintAmount"
         label="Tint strength (%)"
         :scale="100"
-        description="Colours the streaks with a gradient from the axis to their far end, keeping their light and shade."
+        description="Colors the streaks with a gradient from the axis to their far end, keeping their light and shade."
       />
       <div class="gradient" :class="{ off: !state.effect.tintAmount }">
         <span class="swatch" :style="{ '--swatch': state.effect.tintStart }" />

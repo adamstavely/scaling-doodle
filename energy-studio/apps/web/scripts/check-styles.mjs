@@ -1,5 +1,5 @@
 // Every style in the web app goes through design tokens. Fails on:
-//   - colour literals (#hex, rgb(), hsl(), oklch(), named colours)
+//   - color literals (#hex, rgb(), hsl(), oklch(), named colors)
 //   - lengths and times written as numbers (16px, 1.5rem, 200ms) outside @media queries
 //   - font-family that isn't a token
 //   - a var(--x) that isn't a Trench Coat DTCG token (--tc-*), an Energy Studio token (--es-*), or a custom
@@ -20,8 +20,8 @@ const files = (dir) =>
     e.isDirectory() ? files(join(dir, e.name)) : /\.(vue|css)$/.test(e.name) ? [join(dir, e.name)] : [],
   );
 
-const COLOUR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/i;
-const NAMED_COLOUR = /(?:^|[\s:,(])(?:white|black|red|blue|green|gray|grey|yellow|orange|purple|pink)(?=[\s;,)]|$)/i;
+const COLOR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/i;
+const NAMED_COLOR = /(?:^|[\s:,(])(?:white|black|red|blue|green|gray|grey|yellow|orange|purple|pink)(?=[\s;,)]|$)/i;
 // 100vh / 100dvh (the whole viewport) is layout, not a design value, so it's allowed.
 const LENGTH = /(?<![\w-])(?!100d?v[hw]\b)-?\d*\.?\d+(?:px|rem|em|ex|ch|vw|vh|dvh|svh|lvh|vmin|vmax|pt|cm|mm|in|ms|s|deg)\b/;
 
@@ -54,8 +54,8 @@ for (const file of files(join(root, 'src'))) {
     if (!inStyle) return;
     const css = line.replace(/\/\*.*?\*\//g, '');
     if (/^\s*@media\b/.test(css)) return;
-    if (COLOUR.test(css)) problems.push(`${at} colour literal: use a --tc-/--es- colour token`);
-    if (NAMED_COLOUR.test(css.replace(/^[^:]*:/, ':')) && /:/.test(css)) problems.push(`${at} named colour: use a token`);
+    if (COLOR.test(css)) problems.push(`${at} color literal: use a --tc-/--es- color token`);
+    if (NAMED_COLOR.test(css.replace(/^[^:]*:/, ':')) && /:/.test(css)) problems.push(`${at} named color: use a token`);
     if (LENGTH.test(css)) problems.push(`${at} raw length or time "${css.match(LENGTH)[0]}": use a token`);
     if (/font-family\s*:(?!\s*(?:var\(|inherit))/.test(css)) problems.push(`${at} font-family must be a token`);
     for (const [, name] of css.matchAll(/var\((--[\w-]+)/g))

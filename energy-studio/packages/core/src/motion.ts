@@ -58,7 +58,7 @@ export function paramsAtTime(base: EffectParams, motion: MotionParams, timeSecon
         extraAxes: (base.extraAxes ?? []).map((a) => ({ ...a, axis: clamp(a.axis + centred * amount, 0, 1) })),
       };
     case 'flow':
-      // The edge stays put while the sampled line drifts, so streak colours stream.
+      // The edge stays put while the sampled line drifts, so streak colors stream.
       return { ...base, sampleOffset: base.sampleOffset + centred * amount * 0.25 };
     case 'pulse':
       // The streaks breathe: transition softens and tilt / fan swell.

@@ -67,7 +67,7 @@ vendored as `vendor/adamstavely-trenchcoat-<version>.tgz`, so installs don't nee
   (`{tc.surface.tray}`). Run `npm run tokens -w @energy-studio/web` after editing that file. It writes
   `src/styles/tokens.css` as `--es-*` custom properties.
 - **Checks.** `npm run lint -w @energy-studio/web` runs as part of the build. It fails when `tokens.css` is out of
-  date, and when a stylesheet uses a raw colour, length, time or font, an inline style, or a `var()` that isn't a
+  date, and when a stylesheet uses a raw color, length, time or font, an inline style, or a `var()` that isn't a
   DTCG token. It also runs `trenchcoat lint` on the templates.
 - **Type and icons.** Inter (`@fontsource-variable/inter`) for all text, and Lucide (`lucide-vue-next`) for all
   interface icons. The mode and affected-area pictures are custom drawings of the effect.
@@ -88,12 +88,12 @@ vendored as `vendor/adamstavely-trenchcoat-<version>.tgz`, so installs don't nee
 | More axes       | Up to three further axes, each with its own area and position                                            |
 | Protect subject | **Find subject** (server-side model) or paint / erase a mask; the masked part stays in front of the streaks |
 
-**Colour tab**: hue shift, saturation, glow near the axis, and a tint gradient from the axis to the far end of the
-streaks (picked with Trench Coat's colour picker).
+**Color tab**: hue shift, saturation, glow near the axis, and a tint gradient from the axis to the far end of the
+streaks (picked with Trench Coat's color picker).
 
-**Motion tab**: **Sweep** moves the edge, **Flow** streams the streak colours while the edge holds still, **Pulse**
+**Motion tab**: **Sweep** moves the edge, **Flow** streams the streak colors while the edge holds still, **Pulse**
 makes the streaks breathe, and **Keyframes** moves from a start look to an end look that you set (any of the numeric
-settings: axis, length, colour…). Also intensity, cycle duration, ping-pong or loop, and easing.
+settings: axis, length, color…). Also intensity, cycle duration, ping-pong or loop, and easing.
 
 **Presets tab**: eight built-in looks with thumbnails rendered on your image, looks you save (kept in this browser),
 and **Surprise me**.
@@ -117,7 +117,7 @@ file, dropping one, pasting an image or a link, or typing an address (the server
 `applyEnergy(rgba, width, height, params)` in `packages/core/src/effect.ts`:
 
 1. Read the line of pixels at each axis (plus a `sampleOffset`, which the Flow motion animates).
-2. For each pixel in the affected area, at distance `d` from the axis and within `length · L`, take a colour from
+2. For each pixel in the affected area, at distance `d` from the axis and within `length · L`, take a color from
    that line:
    - straight: same row/column
    - angle: offset by `d · tan(angle)`
@@ -125,7 +125,7 @@ file, dropping one, pasting an image or a link, or typing an address (the server
    - wave: offset by a sine of `d`
    - mirror: the pixel reflected across the axis, pulled towards it with distance so it stretches
    - burst: the pixel on a ring around the centre, along the ray through this pixel
-3. Treat the colour (hue/saturation matrix, tint gradient, glow) and give it a weight: a smoothstep within
+3. Treat the color (hue/saturation matrix, tint gradient, glow) and give it a weight: a smoothstep within
    `blending · L` of the axis, times the fade-out.
 4. Lay the streaks of every axis over each other, then over the photo, except where the protect mask is set. With
    `layer: true`, return the streaks alone on transparency.

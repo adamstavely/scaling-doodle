@@ -10,7 +10,7 @@ import {
 } from '@energy-studio/core';
 import { imageFromUrl, imageFileUrl, uploadImage } from './api';
 
-export type Tab = 'image' | 'colour' | 'motion' | 'presets';
+export type Tab = 'image' | 'color' | 'motion' | 'presets';
 export type SyncStatus = 'none' | 'uploading' | 'synced' | 'offline';
 export type MaskTool = 'off' | 'paint' | 'erase';
 

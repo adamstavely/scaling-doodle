@@ -152,7 +152,7 @@ describe('Energy Studio API', () => {
     const raw = Buffer.alloc(20 * 40);
     for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) raw[y * 20 + x] = 255;
     const png = await sharp(raw, { raw: { width: 20, height: 40, channels: 1 } }).png().toBuffer();
-    // Axis at the bottom-right column: the streaks paint blue (the bottom half's colour) only where rows are blue,
+    // Axis at the bottom-right column: the streaks paint blue (the bottom half's color) only where rows are blue,
     // so use a vertical effect from the bottom edge instead: every column becomes its bottom (blue) pixel.
     const res = await request(app.getHttpServer())
       .post('/api/render')

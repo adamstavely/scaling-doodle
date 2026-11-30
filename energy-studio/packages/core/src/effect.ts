@@ -68,8 +68,8 @@ export function parseHex(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** Colour treatment of the streaks: hue and saturation (one matrix), tint gradient, glow. */
-class Colour {
+/** Color treatment of the streaks: hue and saturation (one matrix), tint gradient, glow. */
+class Color {
   private readonly m: number[] | null;
   private readonly tintAmount: number;
   private readonly t0: [number, number, number];
@@ -108,7 +108,7 @@ class Colour {
     this.glow = clamp(e.glow, 0, 1);
   }
 
-  /** Writes the treated colour to `out`. `t` is how far along the streak the pixel is (0 at the axis, 1 at its end). */
+  /** Writes the treated color to `out`. `t` is how far along the streak the pixel is (0 at the axis, 1 at its end). */
   apply(r: number, g: number, b: number, t: number) {
     const m = this.m;
     if (m) {
@@ -180,7 +180,7 @@ function axisPass(
   e: EffectParams,
   layer: AxisLayer,
   L: Uint8ClampedArray,
-  colour: Colour,
+  color: Color,
 ) {
   const mode = e.mode;
   const area: AffectedArea = layer.area;
@@ -244,7 +244,7 @@ function axisPass(
   const centre = (across - 1) / 2;
   const maxC = across - 1;
   const maxA = along - 1;
-  const out = colour.out;
+  const out = color.out;
 
   for (let a = lo; a <= hi; a++) {
     const s = a - axisPos;
@@ -292,14 +292,14 @@ function axisPass(
         g = line[l0 + 1] + (line[l1 + 1] - line[l0 + 1]) * cf;
         b = line[l0 + 2] + (line[l1 + 2] - line[l0 + 2]) * cf;
       }
-      colour.apply(r, g, b, t);
+      color.apply(r, g, b, t);
       over(L, idx, out, w);
     }
   }
 }
 
 /** Radial zoom: the ring of pixels at `axis` × half-diagonal around the centre streaks outwards. */
-function burstPass(src: PixelBuffer, width: number, height: number, e: EffectParams, L: Uint8ClampedArray, colour: Colour) {
+function burstPass(src: PixelBuffer, width: number, height: number, e: EffectParams, L: Uint8ClampedArray, color: Color) {
   const cx = clamp(e.centerX, 0, 1) * (width - 1);
   const cy = clamp(e.centerY, 0, 1) * (height - 1);
   const maxR = Math.max(Math.hypot(cx, cy), Math.hypot(width - 1 - cx, cy), Math.hypot(cx, height - 1 - cy), Math.hypot(width - 1 - cx, height - 1 - cy));
@@ -310,7 +310,7 @@ function burstPass(src: PixelBuffer, width: number, height: number, e: EffectPar
   const lengthPx = Math.max(1, clamp(e.length, 0.05, 1) * regionLength);
   const blendWidth = Math.min(clamp(e.blending, 0, 1) * regionLength, lengthPx);
   const fade = clamp(e.fade, 0, 1);
-  const out = colour.out;
+  const out = color.out;
   const maxX = width - 1;
   const maxY = height - 1;
 
@@ -341,7 +341,7 @@ function burstPass(src: PixelBuffer, width: number, height: number, e: EffectPar
         const bot = src[i01 + k] + (src[i11 + k] - src[i01 + k]) * fx;
         return top + (bot - top) * fy;
       };
-      colour.apply(ch(0), ch(1), ch(2), d / lengthPx);
+      color.apply(ch(0), ch(1), ch(2), d / lengthPx);
       over(L, (y * width + x) * 4, out, w);
     }
   }
@@ -377,13 +377,13 @@ export function applyEnergy(
   }
 
   const e = normalizeEffect(params);
-  const colour = new Colour(e);
+  const color = new Color(e);
   const L = layerBuffer(bytes);
   if (e.mode === 'burst') {
-    burstPass(src, width, height, e, L, colour);
+    burstPass(src, width, height, e, L, color);
   } else {
-    axisPass(src, width, height, e, { area: e.area, axis: e.axis }, L, colour);
-    for (const extra of e.extraAxes) axisPass(src, width, height, e, extra, L, colour);
+    axisPass(src, width, height, e, { area: e.area, axis: e.axis }, L, color);
+    for (const extra of e.extraAxes) axisPass(src, width, height, e, extra, L, color);
   }
 
   // Lay the streaks over the photo (or hand back the streaks alone), keeping the protected subject.
