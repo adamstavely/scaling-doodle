@@ -46,7 +46,7 @@ nginx serves the app on port 8080 and proxies `/api` to `API_UPSTREAM`. In EKS t
 ## Updating Trench Coat
 
 ```bash
-npm run tc:vendor -- 0.17.8
+npm run tc:vendor -- 0.37.1
 ```
 
 This fetches the release from GitHub Packages (it uses `gh auth token`, which needs the `read:packages` scope), replaces the tarball in `vendor/`, and updates `package.json` and the lockfile. Commit all three.
