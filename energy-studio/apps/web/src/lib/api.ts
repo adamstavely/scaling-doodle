@@ -20,6 +20,15 @@ async function failure(res: Response): Promise<Error> {
   return new Error(message);
 }
 
+/** Whether the API answers. */
+export async function serverAvailable(): Promise<boolean> {
+  try {
+    return (await fetch(`${BASE}/health`)).ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function uploadImage(file: Blob, name = 'image'): Promise<UploadedImage> {
   const form = new FormData();
   form.append('image', file, name);

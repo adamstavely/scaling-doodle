@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { applyEnergy, cropFor, outputSize, paramsAtTime, type EffectParams } from '@energy-studio/core';
-import sharp from 'sharp';
+import { applyEnergy, cropFor, outputSize, paddingFor, paramsAtTime, type EffectParams } from '@energy-studio/core';
+import sharp, { type Sharp } from 'sharp';
 import { config } from '../config';
 import { ImagesService } from '../images/images.service';
 import { AnimationDto, LookDto, RenderDto } from './dto/render.dto';
@@ -26,51 +26,79 @@ export class RenderService {
     const source = { width: info.width, height: info.height };
     const crop = cropFor(dto.aspect, source);
     const size = outputSize(dto.aspect, source, Math.min(maxLongEdge, config.maxRenderEdge));
+    const pad = paddingFor(dto.aspect, source);
+    const frame = { source, crop, size, pad };
+    const fill = dto.aspect.extend?.fill ?? 'edge';
 
     // autoOrient first so the crop is taken in display orientation, matching the browser.
-    const { data, info: raw } = await sharp(path)
-      .autoOrient()
-      .extract({ left: crop.sx, top: crop.sy, width: crop.sw, height: crop.sh })
-      .resize(size.width, size.height, { fit: 'fill' })
-      .ensureAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
+    const data = await this.framed(sharp(path).autoOrient().ensureAlpha(), frame, {
+      extendWith: fill === 'color' ? 'background' : fill === 'mirror' ? 'mirror' : 'copy',
+      background: dto.aspect.extend?.color ?? '#000000',
+    });
 
-    const mask = dto.mask ? await this.maskFor(dto.mask, source, crop, raw.width, raw.height) : null;
-    return { data, width: raw.width, height: raw.height, mask };
+    let mask: Uint8Array | null = null;
+    if (dto.mask) {
+      const png = Buffer.from(dto.mask.slice(dto.mask.indexOf(',') + 1), 'base64');
+      try {
+        // The mask is drawn over the whole source; the margin is never protected.
+        const bytes = await this.framed(sharp(png).flatten({ background: '#000' }).toColourspace('b-w'), frame, {
+          extendWith: 'background',
+          background: '#000000',
+        });
+        mask = new Uint8Array(bytes.buffer, bytes.byteOffset, size.width * size.height);
+      } catch {
+        throw new BadRequestException('The mask is not a readable PNG');
+      }
+    }
+    return { data, width: size.width, height: size.height, mask };
   }
 
-  /** The mask is drawn over the whole source; take the same crop and scale it to the output. */
-  private async maskFor(
-    dataUrl: string,
-    source: { width: number; height: number },
-    crop: { sx: number; sy: number; sw: number; sh: number },
-    width: number,
-    height: number,
-  ): Promise<Uint8Array> {
-    const png = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
-    try {
-      const meta = await sharp(png).metadata();
-      const kx = (meta.width ?? 0) / source.width;
-      const ky = (meta.height ?? 0) / source.height;
-      const left = Math.min(Math.round(crop.sx * kx), (meta.width ?? 1) - 1);
-      const top = Math.min(Math.round(crop.sy * ky), (meta.height ?? 1) - 1);
-      const { data } = await sharp(png)
-        .extract({
-          left,
-          top,
-          width: Math.max(1, Math.min(Math.round(crop.sw * kx), (meta.width ?? 1) - left)),
-          height: Math.max(1, Math.min(Math.round(crop.sh * ky), (meta.height ?? 1) - top)),
-        })
-        .resize(width, height, { fit: 'fill' })
-        .flatten({ background: '#000' })
-        .toColourspace('b-w')
-        .raw()
-        .toBuffer({ resolveWithObject: true });
-      return new Uint8Array(data.buffer, data.byteOffset, width * height);
-    } catch {
-      throw new BadRequestException('The mask is not a readable PNG');
+  /**
+   * Scales a picture of the whole source to the output's scale, adds the canvas margin, and cuts out the crop, so
+   * the margin is made at output resolution rather than at the source's.
+   */
+  private async framed(
+    input: Sharp,
+    frame: {
+      source: { width: number; height: number };
+      crop: { sx: number; sy: number; sw: number; sh: number };
+      size: { width: number; height: number };
+      pad: { top: number; right: number; bottom: number; left: number };
+    },
+    margin: { extendWith: 'background' | 'copy' | 'mirror'; background: string },
+  ): Promise<Buffer> {
+    const { source, crop, size, pad } = frame;
+    const kx = size.width / crop.sw;
+    const ky = size.height / crop.sh;
+    let img = input.resize(Math.max(1, Math.round(source.width * kx)), Math.max(1, Math.round(source.height * ky)), {
+      fit: 'fill',
+    });
+    if (pad.top || pad.right || pad.bottom || pad.left) {
+      img = img.extend({
+        top: Math.round(pad.top * ky),
+        right: Math.round(pad.right * kx),
+        bottom: Math.round(pad.bottom * ky),
+        left: Math.round(pad.left * kx),
+        ...margin,
+      });
     }
+    const scaled = await img.raw().toBuffer({ resolveWithObject: true });
+    const { width, height, channels } = scaled.info;
+    const left = Math.min(Math.round(crop.sx * kx), width - 1);
+    const top = Math.min(Math.round(crop.sy * ky), height - 1);
+    const cut = sharp(scaled.data, { raw: { width, height, channels } });
+    // sharp writes a one-channel raw input back out as RGB unless told to keep it greyscale.
+    if (channels === 1) cut.toColourspace('b-w');
+    return cut
+      .extract({
+        left,
+        top,
+        width: Math.max(1, Math.min(Math.round(crop.sw * kx), width - left)),
+        height: Math.max(1, Math.min(Math.round(crop.sh * ky), height - top)),
+      })
+      .resize(size.width, size.height, { fit: 'fill' })
+      .raw()
+      .toBuffer();
   }
 
   async render(dto: RenderDto): Promise<RenderResult> {

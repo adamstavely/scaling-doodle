@@ -169,6 +169,49 @@ describe('Energy Studio API', () => {
     expect([data[unprotected], data[unprotected + 2]]).toEqual([0, 255]); // streaked blue
   });
 
+  it('accepts blend, texture and curve settings', () =>
+    request(app.getHttpServer())
+      .post('/api/render')
+      .send({
+        imageId,
+        effect: { ...effect, axis: 0.5, blend: 'screen', opacity: 0.8, grain: 0.3, softness: 0.4, rgbSplit: 0.5, curve: -0.4, curveAt: 0.3 },
+        aspect: square,
+      })
+      .expect(200));
+
+  it('extends the canvas, keeping the mask on the photo', async () => {
+    const raw = Buffer.alloc(20 * 40);
+    for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) raw[y * 20 + x] = 255;
+    const png = await sharp(raw, { raw: { width: 20, height: 40, channels: 1 } }).png().toBuffer();
+    const extend = { top: 0, right: 0.5, bottom: 0, left: 0.5, fill: 'color', color: '#00ff00' };
+    const res = await request(app.getHttpServer())
+      .post('/api/render')
+      .send({
+        imageId,
+        // Every column streaks to its bottom pixel: green in the margin, blue on the photo.
+        effect: { ...effect, area: 'top', axis: 1 },
+        aspect: { ...original, extend },
+        mask: `data:image/png;base64,${png.toString('base64')}`,
+      })
+      .expect(200);
+    const { data, info } = await pixels(res.body);
+    expect([info.width, info.height]).toEqual([40, 40]);
+    const px = (x: number, y: number) => Array.from(data.subarray((y * 40 + x) * 4, (y * 40 + x) * 4 + 3));
+    expect(px(2, 0)).toEqual([0, 255, 0]); // margin
+    expect(px(12, 0)).toEqual([255, 0, 0]); // protected corner of the photo, moved right by the margin
+    expect(px(25, 0)).toEqual([0, 0, 255]); // unprotected photo
+    for (const fill of ['edge', 'mirror']) {
+      await request(app.getHttpServer())
+        .post('/api/render')
+        .send({ imageId, effect, aspect: { ...original, extend: { ...extend, fill } } })
+        .expect(200);
+    }
+    await request(app.getHttpServer())
+      .post('/api/render')
+      .send({ imageId, effect, aspect: { ...original, extend: { ...extend, left: 2 } } })
+      .expect(400);
+  });
+
   it('renders an animated GIF and WebP of the motion', async () => {
     for (const format of ['gif', 'webp']) {
       const res = await request(app.getHttpServer())
@@ -176,11 +219,13 @@ describe('Energy Studio API', () => {
         .send({
           imageId, effect: { ...effect, area: 'top', axis: 0.5 }, aspect: original, format, fps: 10, seconds: 1,
           motion: { type: 'keyframes', amount: 0, duration: 1, loop: 'pingpong', easing: false,
-            keyframes: { from: { axis: 0.2 }, to: { axis: 0.8 } } },
+            keyframes: format === 'gif'
+              ? { from: { axis: 0.2 }, to: { axis: 0.8 } }
+              : { stops: [{ at: 0, values: { axis: 0.2 } }, { at: 0.5, values: { axis: 0.9 }, ease: 'ease-in' }, { at: 1, values: { axis: 0.4 } }] } },
         })
         .expect(200)
         .expect('Content-Type', new RegExp(`image/${format}`));
-      // The encoders merge identical neighbouring frames, so count "more than one" rather than exactly 10.
+      // The encoders merge identical neighboring frames, so count "more than one" rather than exactly 10.
       const meta = await sharp(res.body, { animated: true }).metadata();
       expect(meta.pages).toBeGreaterThan(1);
     }

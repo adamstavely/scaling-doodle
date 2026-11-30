@@ -158,12 +158,6 @@
         },
         "$description": "The tint gradient strip"
       },
-      "keyframe-label": {
-        "$value": {
-          "value": 64,
-          "unit": "px"
-        }
-      },
       "zoom-label": {
         "$value": {
           "value": 44,
@@ -193,6 +187,27 @@
           "unit": "px"
         },
         "$description": "Size of text kept for screen readers only"
+      },
+      "timeline": {
+        "$value": {
+          "value": 32,
+          "unit": "px"
+        },
+        "$description": "Height of the keyframe timeline"
+      },
+      "timeline-marker": {
+        "$value": {
+          "value": 24,
+          "unit": "px"
+        },
+        "$description": "A keyframe's hit area on the timeline"
+      },
+      "batch-list": {
+        "$value": {
+          "value": 160,
+          "unit": "px"
+        },
+        "$description": "Most height the batch file list takes before it scrolls"
       }
     },
     "space": {

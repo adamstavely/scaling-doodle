@@ -2,6 +2,7 @@ import {
   applyEnergy,
   cropFor,
   outputSize,
+  paddingFor,
   paramsAtTime,
   type AspectSetting,
   type EffectParams,
@@ -19,6 +20,60 @@ function canvas2d(width: number, height: number) {
   return { canvas, ctx };
 }
 
+/**
+ * Draws the photo with its canvas margin, in the extended canvas's coordinates (see canvasSize in core): the photo
+ * at the margin's left and top, the margin stretched from its edges, mirrored, or a flat color.
+ */
+function drawExtended(ctx: CanvasRenderingContext2D, src: SourceImage, aspect: AspectSetting) {
+  const pad = paddingFor(aspect, src);
+  const { width: w, height: h, bitmap } = src;
+  const fill = aspect.extend?.fill ?? 'edge';
+  const padded = pad.top || pad.right || pad.bottom || pad.left;
+  if (padded && fill === 'color') {
+    ctx.fillStyle = aspect.extend?.color ?? '#000000';
+    ctx.fillRect(0, 0, pad.left + w + pad.right, pad.top + h + pad.bottom);
+  } else if (padded) {
+    // Eight tiles around the photo: -1 is the margin before it, 0 the photo's own span, 1 the margin after it.
+    const xs = [-1, 0, 1] as const;
+    const span = (i: -1 | 0 | 1, before: number, size: number, after: number) =>
+      i < 0 ? [0, before] : i === 0 ? [before, size] : [before + size, after];
+    for (const i of xs)
+      for (const j of xs) {
+        if (!i && !j) continue;
+        const [dx, dw] = span(i, pad.left, w, pad.right);
+        const [dy, dh] = span(j, pad.top, h, pad.bottom);
+        if (dw <= 0 || dh <= 0) continue;
+        if (fill === 'edge') {
+          // The photo's outermost row, column or corner pixel, stretched across the margin.
+          const sx = i < 0 ? 0 : i > 0 ? w - 1 : 0;
+          const sy = j < 0 ? 0 : j > 0 ? h - 1 : 0;
+          ctx.drawImage(bitmap, sx, sy, i ? 1 : w, j ? 1 : h, dx, dy, dw, dh);
+        } else {
+          // A reflected copy of the photo, flipped about the edge it touches.
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(dx, dy, dw, dh);
+          ctx.clip();
+          const cx = i < 0 ? pad.left : pad.left + w;
+          const cy = j < 0 ? pad.top : pad.top + h;
+          ctx.translate(i ? 2 * cx : 0, j ? 2 * cy : 0);
+          ctx.scale(i ? -1 : 1, j ? -1 : 1);
+          ctx.drawImage(bitmap, pad.left, pad.top, w, h);
+          ctx.restore();
+        }
+      }
+  }
+  ctx.drawImage(bitmap, pad.left, pad.top, w, h);
+}
+
+/** Maps the extended canvas onto an output of `width` × `height`, so drawing there lands in the crop. */
+function frameTransform(ctx: CanvasRenderingContext2D, src: SourceImage, aspect: AspectSetting, width: number, height: number) {
+  const crop = cropFor(aspect, src);
+  const kx = width / crop.sw;
+  const ky = height / crop.sh;
+  ctx.setTransform(kx, 0, 0, ky, -crop.sx * kx, -crop.sy * ky);
+}
+
 /** The cropped, scaled source pixels the effect is applied to. */
 export function prepareBase(src: SourceImage, aspect: AspectSetting, maxLongEdge: number, even = false): ImageData {
   const size = outputSize(aspect, src, maxLongEdge);
@@ -27,11 +82,12 @@ export function prepareBase(src: SourceImage, aspect: AspectSetting, maxLongEdge
     size.width = Math.max(2, size.width - (size.width % 2));
     size.height = Math.max(2, size.height - (size.height % 2));
   }
-  const crop = cropFor(aspect, src);
   const { ctx } = canvas2d(size.width, size.height);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src.bitmap, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, size.width, size.height);
+  frameTransform(ctx, src, aspect, size.width, size.height);
+  drawExtended(ctx, src, aspect);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   return ctx.getImageData(0, 0, size.width, size.height);
 }
 
@@ -47,11 +103,13 @@ export function maskForBase(
   height: number,
 ): Uint8Array | null {
   if (!maskCanvas) return null;
-  const crop = cropFor(aspect, src);
-  const kx = maskCanvas.width / src.width;
-  const ky = maskCanvas.height / src.height;
+  const pad = paddingFor(aspect, src);
   const { ctx } = canvas2d(width, height);
-  ctx.drawImage(maskCanvas, crop.sx * kx, crop.sy * ky, crop.sw * kx, crop.sh * ky, 0, 0, width, height);
+  // The margin is never protected.
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, width, height);
+  frameTransform(ctx, src, aspect, width, height);
+  ctx.drawImage(maskCanvas, pad.left, pad.top, src.width, src.height);
   const data = ctx.getImageData(0, 0, width, height).data;
   const out = new Uint8Array(width * height);
   for (let i = 0; i < out.length; i++) out[i] = data[i * 4];

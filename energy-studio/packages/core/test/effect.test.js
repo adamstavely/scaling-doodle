@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { applyEnergy, DEFAULT_EFFECT, coverCrop, outputSize, paramsAtTime, DEFAULT_MOTION } = require('../dist');
+const { applyEnergy, DEFAULT_EFFECT, coverCrop, outputSize, paramsAtTime, DEFAULT_MOTION, canvasSize, paddingFor, keyframeStops } = require('../dist');
 
 /** Image where every pixel encodes its own x in R and y in G. */
 function gradient(w, h) {
@@ -191,4 +191,121 @@ test('crops centre on the focus point as far as the image allows', () => {
   assert.equal(coverCrop(src, 1, 0.9, 0.5).sx, 1000); // clamped to the right edge
   assert.equal(coverCrop(src, 1, 0.3, 0.5).sx, 100);
   assert.equal(cropFor({ preset: '1:1', customWidth: 1, customHeight: 1, focusX: 0 }, src).sx, 0);
+});
+
+/** Flat image of one color. */
+function flat(w, h, rgb) {
+  const px = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < px.length; i += 4) {
+    px[i] = rgb[0]; px[i + 1] = rgb[1]; px[i + 2] = rgb[2]; px[i + 3] = 255;
+  }
+  return px;
+}
+/** Left half one color, right half another. */
+function halves(w, h, left, right) {
+  const px = flat(w, h, right);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w / 2; x++) {
+      const i = (y * w + x) * 4;
+      px[i] = left[0]; px[i + 1] = left[1]; px[i + 2] = left[2];
+    }
+  return px;
+}
+
+test('opacity 0 leaves the photo, 0.5 goes half way', () => {
+  const w = 11, h = 3, src = gradient(w, h);
+  const none = applyEnergy(src, w, h, { ...DEFAULT_EFFECT, axis: 0.5, blending: 0, opacity: 0 });
+  assert.deepEqual(Array.from(none), Array.from(src));
+  const half = applyEnergy(src, w, h, { ...DEFAULT_EFFECT, axis: 0.5, blending: 0, opacity: 0.5 });
+  assert.equal(at(half, w, 1, 1)[0], 3); // 1 + (5 - 1) * 0.5
+});
+
+test('blend modes: screen only lightens, multiply only darkens', () => {
+  // Top half grey 100, bottom half grey 200: streaks from the bottom row over the top.
+  const w = 4, h = 4, src = flat(w, h, [100, 100, 100]);
+  for (let i = 2 * w * 4; i < src.length; i += 4) src[i] = src[i + 1] = src[i + 2] = 200;
+  const opts = { ...DEFAULT_EFFECT, area: 'top', axis: 1, blending: 0 };
+  const normal = at(applyEnergy(src, w, h, opts), w, 1, 0)[0];
+  const screen = at(applyEnergy(src, w, h, { ...opts, blend: 'screen' }), w, 1, 0)[0];
+  const multiply = at(applyEnergy(src, w, h, { ...opts, blend: 'multiply' }), w, 1, 0)[0];
+  assert.equal(normal, 200);
+  assert.ok(screen > normal, `screen ${screen}`);
+  assert.ok(multiply < 100, `multiply ${multiply}`);
+});
+
+test('grain changes streak pixels the same way every time, and never the photo', () => {
+  const w = 20, h = 10, src = flat(w, h, [128, 128, 128]);
+  const opts = { ...DEFAULT_EFFECT, area: 'left', axis: 0.5, blending: 0, grain: 1 };
+  const a = applyEnergy(src, w, h, opts);
+  const b = applyEnergy(src, w, h, opts);
+  assert.deepEqual(Array.from(a), Array.from(b));
+  const streak = new Set();
+  for (let y = 0; y < h; y++) for (let x = 0; x < 9; x++) streak.add(at(a, w, x, y)[0]);
+  assert.ok(streak.size > 5, 'grain varies');
+  assert.deepEqual(at(a, w, 15, 4), [128, 128, 128, 255]);
+});
+
+test('softness smooths a hard stripe across the streaks', () => {
+  // Rows alternate dark and light, so left streaks are hard stripes; softness blends neighboring rows.
+  const w = 200, h = 200, src = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4, v = y % 20 < 10 ? 0 : 255;
+    src[i] = src[i + 1] = src[i + 2] = v; src[i + 3] = 255;
+  }
+  const opts = { ...DEFAULT_EFFECT, area: 'left', axis: 0.8, blending: 0 };
+  const hard = applyEnergy(src, w, h, opts);
+  const soft = applyEnergy(src, w, h, { ...opts, softness: 1 });
+  assert.equal(at(hard, w, 50, 9)[0], 0);
+  const v = at(soft, w, 50, 9)[0];
+  assert.ok(v > 40 && v < 215, `softened edge ${v}`);
+});
+
+test('color split pulls red and blue apart across the streaks', () => {
+  const w = 200, h = 200, src = flat(w, h, [0, 0, 0]);
+  // One white row: horizontal streaks make a white line; red and blue land on rows either side.
+  for (let x = 0; x < w; x++) { const i = (100 * w + x) * 4; src[i] = src[i + 1] = src[i + 2] = 255; }
+  const out = applyEnergy(src, w, h, { ...DEFAULT_EFFECT, area: 'left', axis: 0.8, blending: 0, rgbSplit: 1 });
+  const k = Math.round(0.012 * 200);
+  assert.equal(at(out, w, 50, 100 - k)[0], 255); // red, from k rows below
+  assert.equal(at(out, w, 50, 100 - k)[2], 0);
+  assert.equal(at(out, w, 50, 100 + k)[2], 255); // blue, from k rows above
+  assert.equal(at(out, w, 50, 100 + k)[0], 0);
+});
+
+test('curve bends the edge: the middle row moves, the ends stay', () => {
+  const w = 101, h = 41, src = gradient(w, h);
+  const out = applyEnergy(src, w, h, { ...DEFAULT_EFFECT, area: 'left', axis: 0.5, blending: 0, curve: 1, curveAt: 0.5 });
+  // Ends of the axis: edge at x = 50, so x = 60 is untouched.
+  assert.deepEqual(at(out, w, 60, 0), [60, 0, 0, 255]);
+  // Middle: the edge has moved right by a quarter of the width (25 px), to x = 75, so x = 60 is now streaked.
+  assert.equal(at(out, w, 60, 20)[0], 75);
+  assert.deepEqual(at(out, w, 90, 20), [90, 20, 0, 255]);
+  // At full length the streaks still reach the frame edge on the bent rows.
+  assert.equal(at(out, w, 0, 20)[0], 75);
+});
+
+test('canvas extension: the crop works on the extended canvas', () => {
+  const source = { width: 100, height: 100 };
+  const aspect = { preset: 'original', customWidth: 1, customHeight: 1, extend: { top: 0, right: 0.5, bottom: 0, left: 0.5, fill: 'edge', color: '#000000' } };
+  assert.deepEqual(paddingFor(aspect, source), { top: 0, right: 50, bottom: 0, left: 50 });
+  assert.deepEqual(canvasSize(aspect, source), { width: 200, height: 100 });
+  assert.deepEqual(cropFor(aspect, source), { sx: 0, sy: 0, sw: 200, sh: 100 });
+  // 16:9 of a square photo needs no zoom once it's extended wide enough.
+  assert.deepEqual(cropFor({ ...aspect, preset: '16:9' }, source), { sx: 11, sy: 0, sw: 178, sh: 100 });
+  assert.deepEqual(outputSize({ ...aspect, preset: '16:9' }, source, 4096), { width: 178, height: 100 });
+});
+
+test('keyframe timeline: values pass through every stop with their easing', () => {
+  const motion = {
+    ...DEFAULT_MOTION, type: 'keyframes', loop: 'loop', easing: false, duration: 1,
+    keyframes: { stops: [{ at: 1, values: { axis: 0 } }, { at: 0, values: { axis: 0 } }, { at: 0.5, values: { axis: 1 }, ease: 'ease-in' }] },
+  };
+  assert.deepEqual(keyframeStops(motion).map((s) => s.at), [0, 0.5, 1]);
+  const axisAt = (t) => paramsAtTime({ ...DEFAULT_EFFECT }, motion, t).axis;
+  assert.equal(axisAt(0.5), 1);
+  assert.ok(Math.abs(axisAt(0.25) - 0.25) < 1e-9); // ease-in: half way in time is a quarter of the way
+  assert.ok(Math.abs(axisAt(0.75) - 0.5) < 1e-9); // linear back down
+  // The older from / to form still works.
+  const old = { ...motion, keyframes: { from: { axis: 0 }, to: { axis: 1 } } };
+  assert.ok(Math.abs(paramsAtTime({ ...DEFAULT_EFFECT }, old, 0.5).axis - 0.5) < 1e-9);
 });

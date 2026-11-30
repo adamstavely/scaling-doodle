@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Brush, Eraser, Eye, EyeOff, Trash2, WandSparkles } from 'lucide-vue-next';
+import { Brush, Contrast, Eraser, Expand, Eye, EyeOff, Feather, Shrink, Trash2, WandSparkles } from 'lucide-vue-next';
 import { computed } from 'vue';
 import { detectSubject } from '@/lib/api';
+import { editMask } from '@/lib/mask-tools';
 import { clearMask, ensureMask, mask, setMaskFrom, state, type MaskTool } from '@/lib/state';
 import SettingSlider from './SettingSlider.vue';
 
@@ -64,6 +65,27 @@ async function detect() {
       >
         <EyeOff v-if="state.showMask" slot="icon" />
         <Eye v-else slot="icon" />
+      </tc-button>
+    </div>
+    <div v-if="hasMask" class="row" role="group" aria-labelledby="edge-label">
+      <span id="edge-label" class="es-note">Edge</span>
+      <tc-button variant="ghost" size="sm" label="Grow" title="Protect a little more around the subject" @click="editMask('grow')">
+        <Expand slot="icon" />
+      </tc-button>
+      <tc-button variant="ghost" size="sm" label="Shrink" title="Protect a little less" @click="editMask('shrink')">
+        <Shrink slot="icon" />
+      </tc-button>
+      <tc-button variant="ghost" size="sm" label="Feather" title="Soften the mask's edge" @click="editMask('feather')">
+        <Feather slot="icon" />
+      </tc-button>
+      <tc-button
+        variant="ghost"
+        size="sm"
+        label="Invert"
+        title="Swap protected and unprotected, so only the subject streaks"
+        @click="editMask('invert')"
+      >
+        <Contrast slot="icon" />
       </tc-button>
     </div>
     <div class="row">

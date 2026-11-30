@@ -2,6 +2,7 @@ import { reactive, shallowRef } from 'vue';
 import {
   DEFAULT_ASPECT,
   DEFAULT_EFFECT,
+  DEFAULT_EXTEND,
   DEFAULT_MOTION,
   normalizeEffect,
   type AspectSetting,
@@ -33,7 +34,7 @@ export const MASK_EDGE = 1024;
 
 export const state = reactive({
   tab: 'image' as Tab,
-  aspect: { ...DEFAULT_ASPECT } as AspectSetting,
+  aspect: { ...DEFAULT_ASPECT, extend: { ...DEFAULT_EXTEND } } as AspectSetting,
   effect: normalizeEffect(DEFAULT_EFFECT),
   motion: { ...DEFAULT_MOTION } as MotionParams,
   playing: false,
@@ -50,6 +51,7 @@ export const state = reactive({
   error: null as null | string,
   showGuidance: false,
   showExport: false,
+  showBatch: false,
   /** Bumped whenever the mask's pixels change, so the preview and history notice. */
   maskVersion: 0,
   maskTool: 'off' as MaskTool,

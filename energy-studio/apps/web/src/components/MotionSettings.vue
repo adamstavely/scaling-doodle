@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { keyframeOf, type MotionParams, type MotionType } from '@energy-studio/core';
-import { Activity, Diamond, MoveHorizontal, Pause, Play, TriangleAlert, Waves } from 'lucide-vue-next';
-import { computed, type Component } from 'vue';
+import {
+  MAX_KEYFRAMES,
+  keyframeOf,
+  keyframeStops,
+  type KeyframeEase,
+  type KeyframeStop,
+  type MotionParams,
+  type MotionType,
+} from '@energy-studio/core';
+import { Activity, Diamond, MoveHorizontal, Pause, Play, Plus, RefreshCw, Trash2, TriangleAlert, Waves } from 'lucide-vue-next';
+import { computed, ref, type Component } from 'vue';
 import { supportedVideoType } from '@/lib/render';
 import { applyLook, state } from '@/lib/state';
 import OptionTile from './OptionTile.vue';
@@ -11,7 +19,7 @@ const types: { value: MotionType; label: string; hint: string; icon: Component }
   { value: 'sweep', label: 'Sweep', hint: 'The axis travels across the frame', icon: MoveHorizontal },
   { value: 'flow', label: 'Flow', hint: 'Streak colors stream while the edge holds still', icon: Waves },
   { value: 'pulse', label: 'Pulse', hint: 'The streaks breathe in and out', icon: Activity },
-  { value: 'keyframes', label: 'Keyframes', hint: 'Moves from a start look to an end look that you set', icon: Diamond },
+  { value: 'keyframes', label: 'Keyframes', hint: 'Moves through looks you set on a timeline', icon: Diamond },
 ];
 const loops: { value: MotionParams['loop']; label: string }[] = [
   { value: 'pingpong', label: 'Ping-pong' },
@@ -26,22 +34,69 @@ const hint = computed(() => types.find((t) => t.value === state.motion.type)?.hi
 const videoLength = computed(() => `Video length ${(state.motion.duration * state.videoCycles).toFixed(1)} s`);
 const canRecord = !!supportedVideoType();
 
-type End = 'from' | 'to';
-const keyframes = computed(() => state.motion.keyframes);
+// ---- Keyframe timeline ----
+const stops = computed(() => keyframeStops(state.motion));
+const selected = ref(0);
+const current = computed<KeyframeStop | undefined>(() => stops.value[selected.value]);
+const eases: { value: KeyframeEase; label: string }[] = [
+  { value: 'linear', label: 'Linear' },
+  { value: 'ease-in', label: 'Ease in' },
+  { value: 'ease-out', label: 'Ease out' },
+  { value: 'ease-in-out', label: 'Smooth' },
+];
+const pct = (at: number) => Math.round(at * 100);
 
-/** Captures the current look as the start or end of keyframed motion. */
-function setKeyframe(end: End) {
-  const k = keyframeOf(state.effect);
-  const now = state.motion.keyframes ?? { from: k, to: k };
-  state.motion.keyframes = { ...now, [end]: k };
+function write(next: KeyframeStop[]) {
+  state.motion.keyframes = { stops: next };
 }
-/** Shows one end of the keyframes as the current look (to adjust it, then set it again). */
-function goTo(end: End) {
-  const k = state.motion.keyframes?.[end];
-  if (!k) return;
+/** Shows a keyframe's look in the preview, so it can be adjusted and updated. */
+function select(i: number) {
+  selected.value = i;
+  const stop = stops.value[i];
+  if (!stop) return;
   state.playing = false;
-  applyLook({ effect: { ...state.effect, ...k } });
+  applyLook({ effect: { ...state.effect, ...stop.values } });
 }
+/** Starts the timeline with the current look at both ends. */
+function startTimeline() {
+  const k = keyframeOf(state.effect);
+  write([
+    { at: 0, values: k },
+    { at: 1, values: { ...k } },
+  ]);
+  selected.value = 1;
+}
+/** A new keyframe with the current look, half way between the selected one and its neighbor. */
+function addStop() {
+  const list = stops.value;
+  if (list.length >= MAX_KEYFRAMES) return;
+  const i = Math.min(selected.value, list.length - 2);
+  const at = Math.round(((list[i].at + list[i + 1].at) / 2) * 100) / 100;
+  if (at <= list[i].at || at >= list[i + 1].at) return;
+  write([...list.slice(0, i + 1), { at, values: keyframeOf(state.effect) }, ...list.slice(i + 1)]);
+  selected.value = i + 1;
+}
+function updateStop() {
+  write(stops.value.map((s, i) => (i === selected.value ? { ...s, values: keyframeOf(state.effect) } : s)));
+}
+function removeStop() {
+  if (stops.value.length <= 2) return;
+  write(stops.value.filter((_, i) => i !== selected.value));
+  selected.value = Math.min(selected.value, stops.value.length - 1);
+}
+function setEase(ease: KeyframeEase) {
+  write(stops.value.map((s, i) => (i === selected.value ? { ...s, ease } : s)));
+}
+/** Position of the selected keyframe; it stays between its neighbors, so the order never changes. */
+const position = computed({
+  get: () => current.value?.at ?? 0,
+  set: (at: number) => write(stops.value.map((s, i) => (i === selected.value ? { ...s, at } : s))),
+});
+const bounds = computed(() => {
+  const list = stops.value;
+  const i = selected.value;
+  return { min: i > 0 ? pct(list[i - 1].at) + 1 : 0, max: i < list.length - 1 ? pct(list[i + 1].at) - 1 : 100 };
+});
 </script>
 
 <template>
@@ -77,18 +132,65 @@ function goTo(end: End) {
     </section>
 
     <section v-if="state.motion.type === 'keyframes'" class="group keyframes">
-      <p class="es-note">
-        Set the start look, change any settings (axis, length, color…), then set the end look. The preview plays between
-        them.
-      </p>
-      <div v-for="end in (['from', 'to'] as const)" :key="end" class="keyframe">
-        <span class="keyframe-name">
-          <Diamond class="keyframe-icon" :class="{ set: keyframes?.[end] }" aria-hidden="true" />
-          {{ end === 'from' ? 'Start' : 'End' }}
-        </span>
-        <tc-button variant="secondary" size="sm" :label="keyframes?.[end] ? 'Update' : 'Set to current'" @click="setKeyframe(end)" />
-        <tc-button variant="ghost" size="sm" label="Show" :disabled="!keyframes?.[end]" @click="goTo(end)" />
-      </div>
+      <template v-if="stops.length < 2">
+        <p class="es-note">
+          Put looks on a timeline and the preview moves through them in turn. Start with the current look at both ends,
+          then change the settings at each keyframe.
+        </p>
+        <tc-button variant="secondary" size="sm" label="Start timeline" @click="startTimeline">
+          <Diamond slot="icon" />
+        </tc-button>
+      </template>
+      <template v-else>
+        <div class="timeline" role="group" aria-label="Keyframe timeline">
+          <span class="track" aria-hidden="true" />
+          <button
+            v-for="(stop, i) in stops"
+            :key="i"
+            type="button"
+            class="marker"
+            :class="{ selected: i === selected }"
+            :style="{ '--at': `${stop.at * 100}%` }"
+            :aria-label="`Keyframe ${i + 1}, at ${pct(stop.at)}%`"
+            :aria-pressed="i === selected"
+            @click="select(i)"
+          >
+            <Diamond class="marker-icon" aria-hidden="true" />
+          </button>
+        </div>
+        <div class="head">
+          <span class="keyframe-name">Keyframe {{ selected + 1 }} of {{ stops.length }}</span>
+          <tc-button
+            variant="secondary"
+            size="sm"
+            label="Add keyframe"
+            :disabled="stops.length >= MAX_KEYFRAMES"
+            @click="addStop"
+          >
+            <Plus slot="icon" />
+          </tc-button>
+        </div>
+        <p class="es-note">Pick a keyframe to see its look, change any settings, then update it.</p>
+        <SettingSlider v-model="position" label="Position (%)" :min="bounds.min" :max="bounds.max" :scale="100" />
+        <div v-if="selected > 0" class="group">
+          <span id="ease-label" class="es-note">Ease into this keyframe</span>
+          <tc-segmented-control
+            size="sm"
+            aria-labelledby="ease-label"
+            :options="eases"
+            :value="current?.ease ?? 'linear'"
+            @tc-value-change="(e: CustomEvent<{ value: KeyframeEase }>) => setEase(e.detail.value)"
+          />
+        </div>
+        <div class="row">
+          <tc-button variant="secondary" size="sm" label="Update to current look" @click="updateStop">
+            <RefreshCw slot="icon" />
+          </tc-button>
+          <tc-button variant="ghost" size="sm" label="Delete" :disabled="stops.length <= 2" @click="removeStop">
+            <Trash2 slot="icon" />
+          </tc-button>
+        </div>
+      </template>
     </section>
     <SettingSlider v-else v-model="state.motion.amount" label="Intensity (%)" :scale="100" />
     <SettingSlider v-model="state.motion.duration" label="Cycle duration (s)" :min="1" :max="12" :step="0.5" />
@@ -156,26 +258,56 @@ function goTo(end: End) {
 .type {
   aspect-ratio: 1;
 }
-.keyframe {
-  display: flex;
-  align-items: center;
-  gap: var(--tc-space-2);
+.timeline {
+  position: relative;
+  height: var(--es-size-timeline);
+  margin: 0 calc(var(--es-size-timeline-marker) / 2);
 }
-.keyframe-name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--tc-space-1-5);
-  min-width: var(--es-size-keyframe-label);
-  font-weight: var(--tc-font-weight-medium);
+.track {
+  position: absolute;
+  inset: 50% 0 auto 0;
+  height: var(--es-size-ramp);
+  transform: translateY(-50%);
+  border-radius: var(--tc-radius-full);
+  background: var(--tc-fill-subtle);
+  box-shadow: var(--tc-shadow-control);
 }
-.keyframe-icon {
+.marker {
+  position: absolute;
+  top: 50%;
+  left: var(--at);
+  display: grid;
+  place-items: center;
+  width: var(--es-size-timeline-marker);
+  height: var(--es-size-timeline-marker);
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: var(--tc-radius-full);
+  background: transparent;
+  color: var(--tc-icon-muted);
+  cursor: pointer;
+}
+.marker:hover {
+  color: var(--tc-text-primary);
+}
+.marker:focus-visible {
+  outline: var(--tc-focus-outline);
+  outline-offset: var(--tc-focus-ring-offset);
+}
+.marker.selected {
+  color: var(--tc-accent);
+}
+.marker-icon {
   width: var(--es-size-status-icon);
   height: var(--es-size-status-icon);
-  color: var(--tc-icon-muted);
+  fill: var(--es-color-tile);
 }
-.keyframe-icon.set {
-  color: var(--tc-accent);
+.marker.selected .marker-icon {
   fill: currentColor;
+}
+.keyframe-name {
+  font-weight: var(--tc-font-weight-medium);
 }
 .type-icon {
   width: var(--es-size-tile-icon);

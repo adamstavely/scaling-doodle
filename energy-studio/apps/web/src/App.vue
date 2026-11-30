@@ -1,6 +1,19 @@
 <script setup lang="ts">
-import { CircleCheck, CircleHelp, Download, FileDown, ImageUp, LoaderCircle, Redo2, RotateCcw, TriangleAlert, Undo2 } from 'lucide-vue-next';
+import {
+  CircleCheck,
+  CircleHelp,
+  Download,
+  FileDown,
+  ImageUp,
+  Images,
+  LoaderCircle,
+  Redo2,
+  RotateCcw,
+  TriangleAlert,
+  Undo2,
+} from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import BatchDialog from './components/BatchDialog.vue';
 import ColorSettings from './components/ColorSettings.vue';
 import ExportDialog from './components/ExportDialog.vue';
 import GuidanceDialog from './components/GuidanceDialog.vue';
@@ -162,6 +175,16 @@ onBeforeUnmount(() => {
               >
                 <FileDown slot="icon" />
               </tc-button>
+              <tc-button
+                variant="ghost"
+                size="lg"
+                label="Batch…"
+                title="Apply this look to several photos"
+                :disabled="!!state.busy"
+                @click="state.showBatch = true"
+              >
+                <Images slot="icon" />
+              </tc-button>
               <span v-if="syncLabel" class="sync es-note" :class="state.sync">
                 <LoaderCircle v-if="state.sync === 'uploading'" class="sync-icon spin" aria-hidden="true" />
                 <CircleCheck v-else-if="state.sync === 'synced'" class="sync-icon" aria-hidden="true" />
@@ -183,6 +206,7 @@ onBeforeUnmount(() => {
     </div>
     <GuidanceDialog />
     <ExportDialog />
+    <BatchDialog />
   </tc-look-provider>
 </template>
 

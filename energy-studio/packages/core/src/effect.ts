@@ -1,4 +1,4 @@
-import { AffectedArea, AxisLayer, EffectParams, RenderOptions } from './types';
+import { AffectedArea, AxisLayer, BlendMode, EffectParams, RenderOptions } from './types';
 
 /** Any RGBA byte buffer: ImageData.data in the browser, a Buffer from sharp on the server. */
 export type PixelBuffer = Uint8ClampedArray | Uint8Array;
@@ -23,7 +23,16 @@ export const DEFAULT_EFFECT: EffectParams = {
   tintEnd: '#ff4fd8',
   glow: 0,
   extraAxes: [],
+  blend: 'normal',
+  opacity: 1,
+  grain: 0,
+  softness: 0,
+  rgbSplit: 0,
+  curve: 0,
+  curveAt: 0.5,
 };
+
+export const BLEND_MODES: BlendMode[] = ['normal', 'screen', 'add', 'lighten', 'overlay', 'soft-light', 'multiply'];
 
 /** Most further axes an effect can have. */
 export const MAX_EXTRA_AXES = 3;
@@ -58,6 +67,13 @@ export function normalizeEffect(p: Partial<EffectParams>): EffectParams {
     tintEnd: p.tintEnd ?? d.tintEnd,
     glow: num(p.glow, d.glow),
     extraAxes: (p.extraAxes ?? []).slice(0, MAX_EXTRA_AXES).map((a) => ({ area: a.area, axis: num(a.axis, 0.5) })),
+    blend: p.blend && BLEND_MODES.includes(p.blend) ? p.blend : d.blend,
+    opacity: num(p.opacity, d.opacity),
+    grain: num(p.grain, d.grain),
+    softness: num(p.softness, d.softness),
+    rgbSplit: num(p.rgbSplit, d.rgbSplit),
+    curve: num(p.curve, d.curve),
+    curveAt: num(p.curveAt, d.curveAt),
   };
 }
 
@@ -172,6 +188,107 @@ function layerBuffer(bytes: number) {
   return scratch.subarray(0, bytes);
 }
 
+let scratch2: Uint8ClampedArray | null = null;
+/** A second working buffer (contents undefined), for the softness and color-split passes. */
+function tempBuffer(bytes: number) {
+  if (!scratch2 || scratch2.length < bytes) scratch2 = new Uint8ClampedArray(bytes);
+  return scratch2.subarray(0, bytes);
+}
+
+/** One pass of a box blur along rows (step 4) or columns (step width × 4), clamping at the edges. */
+function boxPass(src: Uint8ClampedArray, dst: Uint8ClampedArray, lines: number, length: number, lineStep: number, step: number, r: number) {
+  const div = 2 * r + 1;
+  const last = length - 1;
+  for (let l = 0; l < lines; l++) {
+    const o = l * lineStep;
+    for (let k = 0; k < 4; k++) {
+      let sum = 0;
+      for (let x = -r; x <= r; x++) sum += src[o + (x < 0 ? 0 : x > last ? last : x) * step + k];
+      for (let x = 0; x < length; x++) {
+        dst[o + x * step + k] = sum / div;
+        const xin = x + r + 1;
+        const xout = x - r;
+        sum += src[o + (xin > last ? last : xin) * step + k] - src[o + (xout < 0 ? 0 : xout) * step + k];
+      }
+    }
+  }
+}
+
+/** Blurs the streak layer (premultiplied, so transparent pixels don't darken the edges). */
+function soften(L: Uint8ClampedArray, width: number, height: number, r: number) {
+  for (let i = 0; i < L.length; i += 4) {
+    const a = L[i + 3];
+    if (a === 255) continue;
+    L[i] = (L[i] * a) / 255;
+    L[i + 1] = (L[i + 1] * a) / 255;
+    L[i + 2] = (L[i + 2] * a) / 255;
+  }
+  const T = tempBuffer(L.length);
+  for (let pass = 0; pass < 2; pass++) {
+    boxPass(L, T, height, width, width * 4, 4, r);
+    boxPass(T, L, width, height, 4, width * 4, r);
+  }
+  for (let i = 0; i < L.length; i += 4) {
+    const a = L[i + 3];
+    if (a === 0 || a === 255) continue;
+    L[i] = (L[i] * 255) / a;
+    L[i + 1] = (L[i + 1] * 255) / a;
+    L[i + 2] = (L[i + 2] * 255) / a;
+  }
+}
+
+/** Moves the layer's red `dx, dy` px one way and its blue the other way (chromatic aberration). */
+function splitChannels(L: Uint8ClampedArray, width: number, height: number, dx: number, dy: number) {
+  const T = tempBuffer(L.length);
+  T.set(L);
+  const maxX = width - 1;
+  const maxY = height - 1;
+  for (let y = 0; y < height; y++) {
+    const yr = y + dy < 0 ? 0 : y + dy > maxY ? maxY : y + dy;
+    const yb = y - dy < 0 ? 0 : y - dy > maxY ? maxY : y - dy;
+    for (let x = 0; x < width; x++) {
+      const xr = x + dx < 0 ? 0 : x + dx > maxX ? maxX : x + dx;
+      const xb = x - dx < 0 ? 0 : x - dx > maxX ? maxX : x - dx;
+      const i = (y * width + x) * 4;
+      const ir = (yr * width + xr) * 4;
+      const ib = (yb * width + xb) * 4;
+      const ar = T[ir + 3];
+      const ag = T[i + 3];
+      const ab = T[ib + 3];
+      const a = ar > ag ? (ar > ab ? ar : ab) : ag > ab ? ag : ab;
+      L[i + 3] = a;
+      if (a === 0) continue;
+      L[i] = (T[ir] * ar) / a;
+      L[i + 1] = (T[i + 1] * ag) / a;
+      L[i + 2] = (T[ib + 2] * ab) / a;
+    }
+  }
+}
+
+/** Repeatable noise in 0..1 for a pixel index. */
+function noise(p: number) {
+  let x = Math.imul(p ^ 0x9e3779b9, 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+
+/** Blend functions on 0..255 channels: photo `s`, streak `l`. */
+const BLEND: Record<BlendMode, (s: number, l: number) => number> = {
+  normal: (_s, l) => l,
+  screen: (s, l) => 255 - ((255 - s) * (255 - l)) / 255,
+  add: (s, l) => (s + l > 255 ? 255 : s + l),
+  lighten: (s, l) => (s > l ? s : l),
+  overlay: (s, l) => (s < 128 ? (2 * s * l) / 255 : 255 - (2 * (255 - s) * (255 - l)) / 255),
+  'soft-light': (s, l) => {
+    const a = s / 255;
+    const b = l / 255;
+    const d = a <= 0.25 ? ((16 * a - 12) * a + 4) * a : Math.sqrt(a);
+    return clamp(255 * (b <= 0.5 ? a - (1 - 2 * b) * a * (1 - a) : a + (2 * b - 1) * (d - a)), 0, 255);
+  },
+  multiply: (s, l) => (s * l) / 255,
+};
+
 /** One axis of streaks into the layer. */
 function axisPass(
   src: PixelBuffer,
@@ -190,83 +307,98 @@ function axisPass(
   const across = horizontal ? height : width;
   const strideAlong = horizontal ? 4 : width * 4;
   const strideAcross = horizontal ? width * 4 : 4;
+  const maxC = across - 1;
+  const maxA = along - 1;
 
-  const axisPos = clamp(layer.axis, 0, 1) * (along - 1);
-  const samplePos = clamp(axisPos + e.sampleOffset * along, 0, along - 1);
+  const base = clamp(layer.axis, 0, 1) * maxA;
+  // Where the axis is at each position across the frame: a bow when curved, peaking at curveAt.
+  const curve = clamp(e.curve, -1, 1);
+  const peak = clamp(e.curveAt, 0.01, 0.99);
+  const curved = curve !== 0;
+  const axisAt = new Float32Array(across);
+  let minAx = base;
+  let maxAx = base;
+  for (let c = 0; c < across; c++) {
+    let pos = base;
+    if (curved) {
+      const t = c / Math.max(1, maxC);
+      const u = t < peak ? t / peak : (1 - t) / (1 - peak);
+      pos = clamp(base + curve * smooth(u) * along * 0.25, 0, maxA);
+      if (pos < minAx) minAx = pos;
+      if (pos > maxAx) maxAx = pos;
+    }
+    axisAt[c] = pos;
+  }
 
   // The line of pixels the streaks are made from (linear interpolation between columns/rows).
   const line = new Float32Array(across * 3);
   if (mode !== 'mirror') {
-    const s0 = Math.floor(samplePos);
-    const s1 = Math.min(s0 + 1, along - 1);
-    const sf = samplePos - s0;
     for (let c = 0; c < across; c++) {
+      const samplePos = clamp(axisAt[c] + e.sampleOffset * along, 0, maxA);
+      const s0 = Math.floor(samplePos);
+      const s1 = Math.min(s0 + 1, maxA);
+      const sf = samplePos - s0;
       const i0 = c * strideAcross + s0 * strideAlong;
       const i1 = c * strideAcross + s1 * strideAlong;
       for (let k = 0; k < 3; k++) line[c * 3 + k] = src[i0 + k] * (1 - sf) + src[i1 + k] * sf;
     }
   }
 
-  const before = axisPos;
-  const after = along - 1 - axisPos;
-  let regionLength: number;
-  let lo: number;
-  let hi: number;
-  switch (area) {
-    case 'left':
-    case 'top':
-      regionLength = before;
-      lo = 0;
-      hi = Math.floor(axisPos);
-      break;
-    case 'right':
-    case 'bottom':
-      regionLength = after;
-      lo = Math.ceil(axisPos);
-      hi = along - 1;
-      break;
-    default:
-      regionLength = Math.max(before, after);
-      lo = 0;
-      hi = along - 1;
-  }
-  regionLength = Math.max(regionLength, 1);
-  const lengthPx = Math.max(1, clamp(e.length, 0.05, 1) * regionLength);
-  lo = Math.max(lo, Math.ceil(axisPos - lengthPx));
-  hi = Math.min(hi, Math.floor(axisPos + lengthPx));
-
-  const blendWidth = Math.min(clamp(e.blending, 0, 1) * regionLength, lengthPx);
+  const sideBefore = area === 'left' || area === 'top' || area === 'full';
+  const sideAfter = area === 'right' || area === 'bottom' || area === 'full';
+  const length = clamp(e.length, 0.05, 1);
+  const blending = clamp(e.blending, 0, 1);
   const fade = clamp(e.fade, 0, 1);
   const tilt = mode === 'angle' ? Math.tan((clamp(e.angle, -75, 75) * Math.PI) / 180) : 0;
   const flare = mode === 'flare' ? clamp(e.flare, 0, 1) * 3 : 0;
   const waveAmp = mode === 'wave' ? clamp(e.wave, 0, 1) * across * 0.06 : 0;
-  const waveLen = Math.max(8, regionLength * 0.25);
   const centre = (across - 1) / 2;
-  const maxC = across - 1;
-  const maxA = along - 1;
   const out = color.out;
 
-  for (let a = lo; a <= hi; a++) {
-    const s = a - axisPos;
-    const d = Math.abs(s);
-    const w = weightAt(d, lengthPx, blendWidth, fade);
-    if (w <= 0) continue;
-    const t = d / lengthPx;
-    const flareDiv = 1 + flare * (d / regionLength);
-    const shift = waveAmp ? waveAmp * Math.sin((2 * Math.PI * d) / waveLen) : 0;
+  // How far the streaks may reach from an axis at `axisPos`: its side of the frame, scaled by length.
+  const regionFor = (axisPos: number) =>
+    Math.max(1, area === 'full' ? Math.max(axisPos, maxA - axisPos) : sideBefore ? axisPos : maxA - axisPos);
+  const baseLength = Math.max(1, length * regionFor(base));
+  // A curved axis is checked pixel by pixel, so visit every row on its side(s).
+  const lo = curved ? (sideBefore ? 0 : Math.ceil(minAx)) : Math.max(0, Math.ceil(sideBefore ? base - baseLength : base));
+  const hi = curved ? (sideAfter ? maxA : Math.floor(maxAx)) : Math.min(maxA, Math.floor(sideAfter ? base + baseLength : base));
 
-    // Mirror: the reflected position on the other side, pulled towards the axis with distance so it stretches.
-    let m0 = 0;
-    let m1 = 0;
-    let mf = 0;
+  // Per-streak-position values: once per row on a straight axis, per pixel on a curved one.
+  let S = 0;
+  let W = 0;
+  let T = 0;
+  let flareDiv = 1;
+  let shift = 0;
+  let m0 = 0;
+  let m1 = 0;
+  let mf = 0;
+  const setup = (s: number, axisPos: number) => {
+    const d = Math.abs(s);
+    const regionLength = regionFor(axisPos);
+    const lengthPx = Math.max(1, length * regionLength);
+    W = weightAt(d, lengthPx, Math.min(blending * regionLength, lengthPx), fade);
+    if (W <= 0) return false;
+    S = s;
+    T = d / lengthPx;
+    flareDiv = 1 + flare * (d / regionLength);
+    shift = waveAmp ? waveAmp * Math.sin((2 * Math.PI * d) / Math.max(8, regionLength * 0.25)) : 0;
     if (mode === 'mirror') {
+      // The reflected position on the other side, pulled towards the axis with distance so it stretches.
       const ma = clamp(axisPos - s / (1 + (3 * d) / regionLength), 0, maxA);
       m0 = ma | 0;
       m1 = m0 < maxA ? m0 + 1 : m0;
       mf = ma - m0;
     }
+    return true;
+  };
 
+  for (let a = lo; a <= hi; a++) {
+    if (!curved && !setup(a - base, base)) continue;
     for (let c = 0; c < across; c++) {
+      if (curved) {
+        const s = a - axisAt[c];
+        if ((s < 0 && !sideBefore) || (s > 0 && !sideAfter) || !setup(s, axisAt[c])) continue;
+      }
       const idx = c * strideAcross + a * strideAlong;
       let r: number;
       let g: number;
@@ -279,7 +411,7 @@ function axisPass(
         b = src[i0 + 2] + (src[i1 + 2] - src[i0 + 2]) * mf;
       } else {
         let cp: number;
-        if (mode === 'angle') cp = c + s * tilt;
+        if (mode === 'angle') cp = c + S * tilt;
         else if (mode === 'flare') cp = centre + (c - centre) / flareDiv;
         else cp = c + shift;
         cp = cp < 0 ? 0 : cp > maxC ? maxC : cp;
@@ -292,8 +424,8 @@ function axisPass(
         g = line[l0 + 1] + (line[l1 + 1] - line[l0 + 1]) * cf;
         b = line[l0 + 2] + (line[l1 + 2] - line[l0 + 2]) * cf;
       }
-      color.apply(r, g, b, t);
-      over(L, idx, out, w);
+      color.apply(r, g, b, T);
+      over(L, idx, out, W);
     }
   }
 }
@@ -386,14 +518,39 @@ export function applyEnergy(
     for (const extra of e.extraAxes) axisPass(src, width, height, e, extra, L, color);
   }
 
+  // Texture: soften, then pull the red and blue apart across the streaks.
+  const long = Math.max(width, height);
+  const radius = Math.round(clamp(e.softness, 0, 1) * 0.015 * long);
+  if (radius >= 1) soften(L, width, height, radius);
+  const split = Math.round(clamp(e.rgbSplit, 0, 1) * 0.012 * long);
+  if (split >= 1) {
+    const across = e.mode === 'burst' ? 'both' : e.area === 'top' || e.area === 'bottom' ? 'x' : 'y';
+    const k = across === 'both' ? Math.max(1, Math.round(split * 0.7)) : split;
+    splitChannels(L, width, height, across === 'y' ? 0 : k, across === 'x' ? 0 : k);
+  }
+
   // Lay the streaks over the photo (or hand back the streaks alone), keeping the protected subject.
+  const opacity = clamp(e.opacity, 0, 1);
+  const grain = clamp(e.grain, 0, 1) * 80;
+  const mix = BLEND[e.blend];
+  const normal = e.blend === 'normal';
   for (let p = 0, i = 0; i < bytes; p++, i += 4) {
-    let a = L[i + 3] / 255;
+    let a = (L[i + 3] / 255) * opacity;
     if (mask && a > 0) a *= 1 - mask[p] / 255;
+    let lr = L[i];
+    let lg = L[i + 1];
+    let lb = L[i + 2];
+    if (grain && a > 0) {
+      // Clamped here: on the server dst is a Uint8Array, which wraps instead of clamping.
+      const n = (noise(p) - 0.5) * grain;
+      lr = clamp(lr + n, 0, 255);
+      lg = clamp(lg + n, 0, 255);
+      lb = clamp(lb + n, 0, 255);
+    }
     if (options.layer) {
-      dst[i] = L[i];
-      dst[i + 1] = L[i + 1];
-      dst[i + 2] = L[i + 2];
+      dst[i] = lr;
+      dst[i + 1] = lg;
+      dst[i + 2] = lb;
       dst[i + 3] = a * 255;
     } else if (a <= 0) {
       if (dst !== src) {
@@ -403,9 +560,17 @@ export function applyEnergy(
         dst[i + 3] = src[i + 3];
       }
     } else {
-      dst[i] = src[i] + (L[i] - src[i]) * a;
-      dst[i + 1] = src[i + 1] + (L[i + 1] - src[i + 1]) * a;
-      dst[i + 2] = src[i + 2] + (L[i + 2] - src[i + 2]) * a;
+      const sr = src[i];
+      const sg = src[i + 1];
+      const sb = src[i + 2];
+      if (!normal) {
+        lr = mix(sr, lr);
+        lg = mix(sg, lg);
+        lb = mix(sb, lb);
+      }
+      dst[i] = sr + (lr - sr) * a;
+      dst[i + 1] = sg + (lg - sg) * a;
+      dst[i + 2] = sb + (lb - sb) * a;
       dst[i + 3] = src[i + 3];
     }
   }

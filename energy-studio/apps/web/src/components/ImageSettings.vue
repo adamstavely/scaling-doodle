@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { MAX_EXTRA_AXES, type AffectedArea, type AspectPreset, type EffectMode } from '@energy-studio/core';
-import { ArrowLeftRight, Plus, X } from 'lucide-vue-next';
+import {
+  MAX_EXTRA_AXES,
+  resolveAspectRatio,
+  type AffectedArea,
+  type AspectPreset,
+  type CanvasExtend,
+  type EffectMode,
+} from '@energy-studio/core';
+import { ArrowLeftRight, Frame, Plus, RotateCcw, X } from 'lucide-vue-next';
 import { computed } from 'vue';
-import { state } from '@/lib/state';
+import { source, state } from '@/lib/state';
 import AreaIcon from './AreaIcon.vue';
 import ModeIcon from './ModeIcon.vue';
 import OptionTile from './OptionTile.vue';
@@ -48,6 +55,38 @@ function clampSize(key: SizeKey) {
 }
 function swapCustom() {
   [state.aspect.customWidth, state.aspect.customHeight] = [state.aspect.customHeight, state.aspect.customWidth];
+}
+
+// The canvas margin: the state always has one (see lib/state.ts).
+const extend = computed<CanvasExtend>(() => state.aspect.extend!);
+const sides: { key: 'left' | 'right' | 'top' | 'bottom'; label: string }[] = [
+  { key: 'left', label: 'Left (%)' },
+  { key: 'right', label: 'Right (%)' },
+  { key: 'top', label: 'Top (%)' },
+  { key: 'bottom', label: 'Bottom (%)' },
+];
+const fills: { value: CanvasExtend['fill']; label: string }[] = [
+  { value: 'edge', label: 'Stretch edges' },
+  { value: 'mirror', label: 'Mirror' },
+  { value: 'color', label: 'Color' },
+];
+const extended = computed(() => sides.some((s) => extend.value[s.key] > 0));
+
+/** Adds just enough margin, split evenly, for the photo to fill the chosen aspect ratio without cropping. */
+function fitToAspect() {
+  const src = source.value;
+  if (!src || state.aspect.preset === 'original') return;
+  const ratio = resolveAspectRatio({ ...state.aspect, extend: undefined }, src);
+  const own = src.width / src.height;
+  const e = extend.value;
+  const half = (v: number) => Math.min(1, Math.round(v * 500) / 1000);
+  if (ratio > own) Object.assign(e, { left: half(ratio / own - 1), right: half(ratio / own - 1), top: 0, bottom: 0 });
+  else Object.assign(e, { top: half(own / ratio - 1), bottom: half(own / ratio - 1), left: 0, right: 0 });
+  state.aspect.focusX = 0.5;
+  state.aspect.focusY = 0.5;
+}
+function removeMargin() {
+  Object.assign(extend.value, { top: 0, right: 0, bottom: 0, left: 0 });
 }
 
 function addAxis() {
@@ -96,6 +135,43 @@ function addAxis() {
     </section>
 
     <section class="group">
+      <div class="head">
+        <h3 class="es-heading">Extend canvas</h3>
+        <tc-button v-if="extended" variant="ghost" size="sm" label="Remove" @click="removeMargin">
+          <RotateCcw slot="icon" />
+        </tc-button>
+      </div>
+      <p class="es-note">Adds room around the photo for the streaks to run into, so a wide crop needn't zoom in.</p>
+      <tc-button
+        variant="secondary"
+        size="sm"
+        label="Fit to aspect ratio"
+        :disabled="!source || state.aspect.preset === 'original'"
+        @click="fitToAspect"
+      >
+        <Frame slot="icon" />
+      </tc-button>
+      <div class="sides">
+        <SettingSlider v-for="side in sides" :key="side.key" v-model="extend[side.key]" :label="side.label" :scale="100" />
+      </div>
+      <template v-if="extended">
+        <tc-segmented-control
+          size="sm"
+          aria-label="Fill the margin with"
+          :options="fills"
+          :value="extend.fill"
+          @tc-value-change="(e: CustomEvent<{ value: CanvasExtend['fill'] }>) => (extend.fill = e.detail.value)"
+        />
+        <tc-color-picker
+          v-if="extend.fill === 'color'"
+          heading="Margin color"
+          :value="extend.color"
+          @tc-value-change="(e: CustomEvent<{ value: string }>) => (extend.color = e.detail.value.slice(0, 7))"
+        />
+      </template>
+    </section>
+
+    <section class="group">
       <h3 class="es-heading">Mode</h3>
       <div class="tiles tiles--3">
         <OptionTile
@@ -132,6 +208,16 @@ function addAxis() {
     </section>
 
     <SettingSlider v-model="state.effect.axis" :label="burst ? 'Radius (%)' : 'Axis position (%)'" :scale="100" />
+    <template v-if="!burst">
+      <SettingSlider
+        v-model="state.effect.curve"
+        label="Curve (%)"
+        :min="-100"
+        :scale="100"
+        description="Bends the axis into a bow; its ends stay put."
+      />
+      <SettingSlider v-if="state.effect.curve" v-model="state.effect.curveAt" label="Curve peak (%)" :scale="100" />
+    </template>
     <SettingSlider v-model="state.effect.blending" label="Blending (%)" :scale="100" />
     <SettingSlider
       v-model="state.effect.length"
@@ -192,6 +278,11 @@ function addAxis() {
   align-items: center;
   justify-content: space-between;
   gap: var(--tc-space-2);
+}
+.sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--es-space-field) var(--tc-space-4);
 }
 .custom {
   display: flex;
